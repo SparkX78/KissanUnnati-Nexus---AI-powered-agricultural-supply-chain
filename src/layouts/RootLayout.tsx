@@ -6,7 +6,7 @@ import Header from '@/layouts/parts/Header';
 import Website from '@/layouts/Website';
 
 // Pages that manage their own full-screen layout (no shared header/footer)
-const DASHBOARD_PATHS = ['/farmer-dashboard', '/owner-dashboard', '/shipment-tracking'];
+const DASHBOARD_PATHS = ['/farmer-dashboard', '/post-produce', '/owner-dashboard', '/shipment-tracking', '/seller-marketplace'];
 
 interface RootLayoutProps {
   children: ReactElement;

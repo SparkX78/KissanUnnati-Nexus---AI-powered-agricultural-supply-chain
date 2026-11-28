@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: kisanunnati-postgres
+    environment:
+      POSTGRES_DB: kisanunnati
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - kisanunnati-network
+
+  # Kisan Unnati API Backend
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kisanunnati-api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/kisanunnati
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: password
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: kisanunnati
+      DB_USER: postgres
+      DB_PASSWORD: password
+      # Local development key only. Use a unique secret from a secret manager in production.
+      JWT_SECRET: KisanUnnatiNexus-Local-Development-JWT-Signing-Secret-For-HS512-2026-10-22
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://192.168.9.50:5173,http://172.21.160.1:5173,http://localhost:8080,http://192.168.9.50:8080
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SEMANTIC_ENABLED: ${SEMANTIC_ENABLED:-true}
+      SEMANTIC_API_BASE_URL: ${SEMANTIC_API_BASE_URL:-http://host.docker.internal:11434/v1}
+      SEMANTIC_API_KEY: ${SEMANTIC_API_KEY:-ollama-local}
+      SEMANTIC_CHAT_MODEL: ${SEMANTIC_CHAT_MODEL:-qwen2.5:0.5b-instruct}
+      SEMANTIC_EMBEDDING_MODEL: ${SEMANTIC_EMBEDDING_MODEL:-all-minilm}
+      SEMANTIC_EMBEDDING_DIMENSIONS: ${SEMANTIC_EMBEDDING_DIMENSIONS:-384}
+      SEMANTIC_WEIGHT: ${SEMANTIC_WEIGHT:-0.35}
+      SEMANTIC_QUANTITY_WEIGHT: ${SEMANTIC_QUANTITY_WEIGHT:-0.20}
+      SEMANTIC_PRICE_WEIGHT: ${SEMANTIC_PRICE_WEIGHT:-0.20}
+      SEMANTIC_QUALITY_WEIGHT: ${SEMANTIC_QUALITY_WEIGHT:-0.10}
+      SEMANTIC_LOCATION_WEIGHT: ${SEMANTIC_LOCATION_WEIGHT:-0.10}
+      SEMANTIC_AVAILABILITY_WEIGHT: ${SEMANTIC_AVAILABILITY_WEIGHT:-0.05}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - kisanunnati-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  postgres_data:
+
+networks:
+  kisanunnati-network:
+    driver: bridge

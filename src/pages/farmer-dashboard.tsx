@@ -1,44 +1,115 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   TrendingUp, Truck, History, Bell, Mic, ChevronRight,
   ArrowUpRight, ArrowDownRight, CheckCircle2, Clock, AlertCircle,
-  Sprout, LogOut, User, IndianRupee, Plus,
+  Sprout, LogOut, User, IndianRupee, Plus, RefreshCw, PackageCheck, Check, X,
+  LineChart
 } from 'lucide-react';
-import { marketPrices, shipments, orderHistory } from '@/lib/mockData';
-import type { ShipmentStatus } from '@/lib/mockData';
 import VoiceAssistant from '@/components/VoiceAssistant';
-import type { Section } from '@/components/VoiceAssistant';
-
-const STATUS_CFG: Record<ShipmentStatus, { label: string; color: string; bg: string; border: string; Icon: typeof Truck }> = {
-  Pending:    { label: 'Pending',    color: 'text-amber-700',  bg: 'bg-amber-50',  border: 'border-amber-200',  Icon: Clock },
-  'In Transit':{ label: 'In Transit', color: 'text-blue-700',   bg: 'bg-blue-50',   border: 'border-blue-200',   Icon: Truck },
-  Delivered:  { label: 'Delivered',  color: 'text-green-700',  bg: 'bg-green-50',  border: 'border-green-200',  Icon: CheckCircle2 },
-  Cancelled:  { label: 'Cancelled',  color: 'text-red-700',    bg: 'bg-red-50',    border: 'border-red-200',    Icon: AlertCircle },
-};
-
-const STEPS: ShipmentStatus[] = ['Pending', 'In Transit', 'Delivered'];
-
-const notifications = [
-  { id: 1, text: 'Your wheat shipment SHP-2026-0847 is in transit', time: '2h ago', read: false },
-  { id: 2, text: 'Tomato prices up 5.1% at Vashi APMC today',       time: '4h ago', read: false },
-  { id: 3, text: 'New buyer inquiry for Rice — Basmati 1121',        time: '1d ago', read: true  },
-];
+import PriceForecastingEngine from '@/components/PriceForecastingEngine';
+import {
+  clearSession, getCurrentUser, getMyProduceListings, getAllMarketPrices,
+  getAllShipments, getMyNotifications, markNotificationRead, getFarmerIncomingOffers,
+  acceptOffer, rejectOffer,
+  type ProduceListingRecord, type MarketPriceRecord, type ShipmentRecord, type NotificationItem,
+  type SellerOfferRecord
+} from '@/lib/api-client';
 
 export default function FarmerDashboard() {
-  const [activeSection, setActiveSection] = useState<Section>('overview');
-  const [voiceOpen, setVoiceOpen]         = useState(false);
-  const [notifOpen, setNotifOpen]         = useState(false);
-  const [notifs, setNotifs]               = useState(notifications);
+  const currentUser = getCurrentUser();
+  const displayName = [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') || 'Farmer';
+  const firstName = currentUser?.firstName || 'Farmer';
 
-  const pricesRef   = useRef<HTMLDivElement>(null);
+  const [activeSection, setActiveSection] = useState<'overview' | 'bids' | 'forecast' | 'prices' | 'tracking' | 'history'>('overview');
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  // Real backend state
+  const [listings, setListings] = useState<ProduceListingRecord[]>([]);
+  const [marketPrices, setMarketPrices] = useState<MarketPriceRecord[]>([]);
+  const [shipments, setShipments] = useState<ShipmentRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [offers, setOffers] = useState<SellerOfferRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+  const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
+
+  const bidsRef = useRef<HTMLDivElement>(null);
+  const forecastRef = useRef<HTMLDivElement>(null);
+  const pricesRef = useRef<HTMLDivElement>(null);
   const trackingRef = useRef<HTMLDivElement>(null);
-  const historyRef  = useRef<HTMLDivElement>(null);
-  const refs = { prices: pricesRef, tracking: trackingRef, history: historyRef };
+  const historyRef = useRef<HTMLDivElement>(null);
+  const refs = { bids: bidsRef, forecast: forecastRef, prices: pricesRef, tracking: trackingRef, history: historyRef };
 
-  const unread = notifs.filter((n) => !n.read).length;
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const [listingsRes, pricesRes, shipmentsRes, notifsRes, offersRes] = await Promise.allSettled([
+        getMyProduceListings(),
+        getAllMarketPrices(),
+        getAllShipments(),
+        getMyNotifications(),
+        getFarmerIncomingOffers(),
+      ]);
 
-  const scrollTo = (section: Section) => {
+      if (listingsRes.status === 'fulfilled' && listingsRes.value?.content) {
+        setListings(listingsRes.value.content);
+      }
+      if (pricesRes.status === 'fulfilled' && Array.isArray(pricesRes.value)) {
+        setMarketPrices(pricesRes.value);
+      }
+      if (shipmentsRes.status === 'fulfilled' && Array.isArray(shipmentsRes.value)) {
+        setShipments(shipmentsRes.value);
+      }
+      if (notifsRes.status === 'fulfilled' && Array.isArray(notifsRes.value)) {
+        setNotifications(notifsRes.value);
+      }
+      if (offersRes.status === 'fulfilled' && offersRes.value?.content) {
+        setOffers(offersRes.value.content);
+      }
+    } catch (e) {
+      console.error('Farmer Dashboard data fetch error:', e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAcceptOffer = async (offerId: number) => {
+    setActionLoadingId(offerId);
+    setActionSuccessMsg(null);
+    try {
+      await acceptOffer(offerId);
+      setActionSuccessMsg('Procurement offer accepted successfully! A transport freight job has been dispatched to the logistics network.');
+      await loadData();
+    } catch (e: any) {
+      alert(e?.message || 'Failed to accept offer. Please try again.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleRejectOffer = async (offerId: number) => {
+    setActionLoadingId(offerId);
+    setActionSuccessMsg(null);
+    try {
+      await rejectOffer(offerId);
+      setActionSuccessMsg('Offer declined.');
+      await loadData();
+    } catch (e: any) {
+      alert(e?.message || 'Failed to decline offer.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const unreadCount = notifications.filter(n => !n.read).length;
+
+  const scrollTo = (section: 'overview' | 'bids' | 'forecast' | 'prices' | 'tracking' | 'history') => {
     setActiveSection(section);
     if (section !== 'overview') {
       setTimeout(() => refs[section as keyof typeof refs]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -46,333 +117,551 @@ export default function FarmerDashboard() {
   };
 
   const navItems = [
-    { id: 'overview' as Section, label: 'Overview',       Icon: Sprout },
-    { id: 'prices'   as Section, label: 'Market Prices',  Icon: TrendingUp },
-    { id: 'tracking' as Section, label: 'Track Shipments',Icon: Truck },
-    { id: 'history'  as Section, label: 'Order History',  Icon: History },
+    { id: 'overview' as const, label: 'Overview', Icon: Sprout },
+    { id: 'forecast' as const, label: 'AI Price Forecasting', Icon: LineChart },
+    { id: 'bids' as const, label: 'Incoming Bids', Icon: PackageCheck },
+    { id: 'prices' as const, label: 'Market Prices', Icon: TrendingUp },
+    { id: 'tracking' as const, label: 'Track Shipments', Icon: Truck },
+    { id: 'history' as const, label: 'My Listings', Icon: History },
   ];
 
-  const totalEarnings = orderHistory.reduce((s, o) => s + o.amount, 0);
+  const totalQuantity = listings.reduce((s, l) => s + (l.quantityAvailable || 0), 0);
+  const totalAskingValue = listings.reduce((s, l) => s + ((l.quantityAvailable || 0) * (l.askingPrice || 0)), 0);
 
   return (
-    <>
-      <title>Farmer Dashboard – KisanUnnati Nexus</title>
-      <meta name="description" content="Farmer dashboard — track prices, shipments, and orders on KisanUnnati Nexus." />
-
-      <div className="min-h-screen bg-background">
-        {/* ── Top Bar ── */}
-        <header className="bg-card border-b border-border sticky top-0 z-40 shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <a href="/" className="flex items-center gap-1">
-                <Sprout size={20} style={{ color: '#1a5c2a' }} />
-                <span className="font-bold text-base" style={{ color: '#1a5c2a' }}>KisanUnnati</span>
-                <span className="font-bold text-base" style={{ color: '#c9a227' }}>Nexus</span>
-              </a>
-              <span className="hidden sm:block text-xs text-muted-foreground border-l border-border pl-3">Farmer Dashboard</span>
+    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+      {/* Header */}
+      <header className="sticky top-0 z-40 bg-white border-b border-gray-100 shadow-2xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm">
+              <Sprout className="w-6 h-6" />
             </div>
-
-            <div className="flex items-center gap-1.5">
-              {/* Notifications */}
-              <div className="relative">
-                <button
-                  onClick={() => setNotifOpen(!notifOpen)}
-                  className="relative p-2 rounded-lg hover:bg-muted transition-colors"
-                  aria-label={`${unread} unread notifications`}
-                >
-                  <Bell size={19} className="text-muted-foreground" />
-                  {unread > 0 && (
-                    <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                      {unread}
-                    </span>
-                  )}
-                </button>
-                <AnimatePresence>
-                  {notifOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 8, scale: 0.95 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute right-0 top-12 w-80 bg-card rounded-xl shadow-xl border border-border z-50"
-                    >
-                      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                        <span className="text-sm font-semibold">Notifications</span>
-                        <button
-                          onClick={() => setNotifs((p) => p.map((n) => ({ ...n, read: true })))}
-                          className="text-xs text-primary hover:underline"
-                        >
-                          Mark all read
-                        </button>
-                      </div>
-                      {notifs.map((n) => (
-                        <div key={n.id} className={`px-4 py-3 border-b border-border last:border-0 ${!n.read ? 'bg-green-50/60' : ''}`}>
-                          <p className="text-xs text-foreground leading-relaxed">{n.text}</p>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">{n.time}</p>
-                        </div>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Voice button */}
-              <button
-                onClick={() => setVoiceOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold text-white transition-all hover:shadow-md hover:-translate-y-0.5"
-                style={{ background: 'linear-gradient(135deg,#1a5c2a,#2d7a3e)' }}
-                aria-label="Open voice assistant"
-              >
-                <Mic size={15} />
-                <span className="hidden sm:inline">Voice</span>
-              </button>
-
-              <div className="flex items-center gap-2 pl-2 border-l border-border">
-                <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center">
-                  <User size={15} className="text-primary" />
-                </div>
-                <span className="hidden sm:block text-sm font-medium">Ramesh Patel</span>
-              </div>
-              <a href="/" className="p-2 rounded-lg hover:bg-muted transition-colors" aria-label="Sign out">
-                <LogOut size={17} className="text-muted-foreground" />
-              </a>
+            <div>
+              <span className="text-lg font-bold text-gray-900 tracking-tight">KisanUnnati Nexus</span>
+              <span className="hidden sm:inline-block ml-2 px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100">
+                Farmer Portal
+              </span>
             </div>
           </div>
-        </header>
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-          {/* Greeting */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3">
+            {/* AI Assistant Mic Button */}
+            <button
+              onClick={() => setVoiceOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+            >
+              <Mic className="w-4 h-4 text-emerald-600 animate-pulse" />
+              <span className="hidden sm:inline">Ask AI Assistant</span>
+            </button>
+
+            {/* Notifications */}
+            <div className="relative">
+              <button
+                onClick={() => setNotifOpen(!notifOpen)}
+                className="p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors relative"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white" />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 10 }}
+                    className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 p-4 z-50"
+                  >
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
+                      <span className="font-semibold text-sm text-gray-900">Notifications</span>
+                      <span className="text-xs text-gray-500 font-mono">{unreadCount} unread</span>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto space-y-2">
+                      {notifications.length === 0 ? (
+                        <p className="text-xs text-gray-400 py-3 text-center">No new notifications</p>
+                      ) : (
+                        notifications.map((n) => (
+                          <div
+                            key={n.id}
+                            onClick={async () => {
+                              await markNotificationRead(n.id);
+                              setNotifications(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
+                            }}
+                            className={`p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${n.read ? 'bg-gray-50 text-gray-600' : 'bg-emerald-50 text-emerald-900 font-medium'}`}
+                          >
+                            <p className="font-semibold">{n.title}</p>
+                            <p className="text-gray-600 mt-0.5">{n.message}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* User Profile & Logout */}
+            <div className="flex items-center gap-2 pl-2 border-l border-gray-200">
+              <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs">
+                {firstName[0].toUpperCase()}
+              </div>
+              <span className="hidden md:inline text-sm font-medium text-gray-800">{displayName}</span>
+              <button
+                onClick={() => { clearSession(); window.location.href = '/login'; }}
+                className="p-1.5 text-gray-400 hover:text-red-600 transition-colors"
+                title="Log out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Bar */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-4 overflow-x-auto">
+          {navItems.map((tab) => {
+            const Icon = tab.Icon;
+            const isActive = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => scrollTo(tab.id)}
+                className={`py-3 px-3 text-sm font-medium flex items-center gap-2 border-b-2 whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-gray-500 hover:text-gray-900'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
+        {/* Welcome Banner */}
+        <div
+          className="bg-emerald-950 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-2xl border border-emerald-900/50"
+          style={{ background: 'linear-gradient(135deg, #064e3b 0%, #065f46 50%, #042f2e 100%)' }}
+        >
+          <div className="relative z-10 max-w-2xl">
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/20 backdrop-blur-xs text-white uppercase tracking-wider">
+              Farmer Dashboard • Verified Producer
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-extrabold mt-3 tracking-tight text-white drop-shadow-sm">
+              Welcome back, {firstName}!
+            </h1>
+            <p className="mt-2 text-emerald-100 text-sm sm:text-base leading-relaxed">
+              Manage your harvest listings, track active freight dispatches, and check today's genuine AGMARKNET mandi price indices in real-time.
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a
+                href="/post-produce"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-emerald-900 font-semibold text-sm hover:bg-emerald-50 transition-colors shadow-sm"
+              >
+                <Plus className="w-4 h-4 text-emerald-700" />
+                Post New Harvest
+              </a>
+              <button
+                onClick={loadData}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-900/40 hover:bg-emerald-900/60 text-white font-medium text-sm transition-colors border border-white/20"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                Refresh Data
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Overview KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-foreground">Good morning, Ramesh! 🌤️</h1>
-              <p className="text-sm text-muted-foreground mt-0.5">Here's your farm overview for Monday, 06 April 2026.</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Active Produce Listings</p>
+              <p className="text-2xl font-extrabold text-gray-900 mt-1">{listings.length}</p>
+              <p className="text-xs text-emerald-600 mt-1 flex items-center gap-1">
+                <span>Verified in marketplace</span>
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Sprout className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Available Stock</p>
+              <p className="text-2xl font-extrabold text-gray-900 mt-1">{totalQuantity} <span className="text-sm font-normal text-gray-500">Qtl</span></p>
+              <p className="text-xs text-gray-500 mt-1">Across all crops</p>
+            </div>
+            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Clock className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Active Shipments</p>
+              <p className="text-2xl font-extrabold text-gray-900 mt-1">{shipments.filter(s => s.status !== 'DELIVERED').length}</p>
+              <p className="text-xs text-blue-600 mt-1">In road transit</p>
+            </div>
+            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Truck className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Estimated Inventory Value</p>
+              <p className="text-2xl font-extrabold text-gray-900 mt-1">₹{totalAskingValue.toLocaleString('en-IN')}</p>
+              <p className="text-xs text-emerald-600 mt-1">At asking prices</p>
+            </div>
+            <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+              <IndianRupee className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center justify-between sm:col-span-2 lg:col-span-4">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <PackageCheck className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Incoming Buyer Procurement Offers</p>
+                <div className="flex items-center gap-3 mt-1">
+                  <span className="text-2xl font-extrabold text-gray-900">{offers.filter(o => o.status === 'PENDING').length}</span>
+                  <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-200">
+                    Awaiting Your Decision
+                  </span>
+                  <span className="text-xs text-gray-500">
+                    ({offers.filter(o => o.status === 'ACCEPTED').length} Accepted & Logistics Dispatched)
+                  </span>
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => scrollTo('bids')}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors shrink-0 flex items-center gap-1.5 shadow-sm"
+            >
+              Review Buyer Bids <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Section: Incoming Buyer Offers & Procurement Bids */}
+        <section ref={bidsRef} className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
+                <PackageCheck className="w-5 h-5 text-amber-600" />
+                Incoming Buyer Procurement Offers
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Offers placed by verified buyers on your harvest listings. Accept to automatically generate a highway freight transport job.
+              </p>
+            </div>
+            {offers.filter(o => o.status === 'PENDING').length > 0 && (
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 animate-pulse">
+                {offers.filter(o => o.status === 'PENDING').length} Action Required
+              </span>
+            )}
+          </div>
+
+          {actionSuccessMsg && (
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-sm flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                {actionSuccessMsg}
+              </span>
+              <button onClick={() => setActionSuccessMsg(null)} className="text-emerald-600 text-xs font-bold hover:underline">Dismiss</button>
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            {offers.length === 0 ? (
+              <div className="p-8 text-center">
+                <PackageCheck className="w-10 h-10 text-gray-300 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-gray-700">No incoming buyer offers yet</p>
+                <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
+                  When wholesale buyers and merchants place bids on your produce, they will appear here with full pricing, quantity, and delivery terms.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {offers.map((offer) => {
+                  const isPending = offer.status === 'PENDING';
+                  const isAccepted = offer.status === 'ACCEPTED';
+                  const isRejected = offer.status === 'REJECTED';
+                  return (
+                    <div key={offer.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-gray-50/50 transition-colors">
+                      <div className="space-y-1.5 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-gray-900 text-base">
+                            {offer.crop || 'Produce Listing #' + offer.listingId}
+                          </span>
+                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                            isAccepted ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                            isRejected ? 'bg-red-50 text-red-700 border border-red-200' :
+                            'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}>
+                            {offer.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-600">
+                          Buyer: <span className="font-semibold text-gray-900">{offer.sellerName || offer.sellerCompany || 'Procurement Buyer'}</span>
+                          {offer.deliveryLocation && <> • Destination: <span className="font-medium text-gray-900">{offer.deliveryLocation}</span></>}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
+                          <span className="text-gray-500">
+                            Requested: <strong className="text-gray-900">{offer.quantity} Qtl</strong>
+                          </span>
+                          <span className="text-gray-500">
+                            Offered Rate: <strong className="text-emerald-700">₹{offer.offeredPrice.toLocaleString('en-IN')} / Qtl</strong>
+                          </span>
+                          <span className="text-gray-500">
+                            Total Contract Value: <strong className="text-gray-900 font-bold">₹{offer.totalAmount.toLocaleString('en-IN')}</strong>
+                          </span>
+                        </div>
+                        {offer.message && (
+                          <p className="text-xs text-gray-600 bg-gray-50 p-2.5 rounded-xl border border-gray-100 mt-2">
+                            <span className="font-medium text-gray-500">Buyer note:</span> "{offer.message}"
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isPending && (
+                          <>
+                            <button
+                              disabled={actionLoadingId === offer.id}
+                              onClick={() => handleAcceptOffer(offer.id)}
+                              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                            >
+                              <Check className="w-4 h-4" />
+                              {actionLoadingId === offer.id ? 'Accepting...' : 'Accept Offer & Dispatch Logistics'}
+                            </button>
+                            <button
+                              disabled={actionLoadingId === offer.id}
+                              onClick={() => handleRejectOffer(offer.id)}
+                              className="px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Decline
+                            </button>
+                          </>
+                        )}
+                        {isAccepted && (
+                          <div className="flex items-center gap-2">
+                            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              Transport Job Created
+                            </span>
+                            <a
+                              href="/shipment-tracking"
+                              className="px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs transition-colors flex items-center gap-1.5"
+                            >
+                              <Truck className="w-4 h-4 text-blue-600" />
+                              Track Logistics Route
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Section: AI Price Forecasting Engine & Trend Simulator */}
+        <section ref={forecastRef} className="space-y-4">
+          <PriceForecastingEngine />
+        </section>
+
+        {/* Section: Genuine Market Prices */}
+        <section ref={pricesRef} className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-emerald-600" />
+                Live Agricultural Mandi Rates (AGMARKNET)
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Official price bulletins from Ministry of Agriculture & Farmers Welfare mandis.
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-100 text-xs font-semibold text-gray-600 uppercase">
+                    <th className="py-3 px-4">Commodity</th>
+                    <th className="py-3 px-4">Variety</th>
+                    <th className="py-3 px-4">Mandi & State</th>
+                    <th className="py-3 px-4">Modal Price</th>
+                    <th className="py-3 px-4">Min - Max Range</th>
+                    <th className="py-3 px-4">Day Change</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {marketPrices.slice(0, 8).map((p) => {
+                    const isPositive = (p.priceChange || 0) >= 0;
+                    return (
+                      <tr key={p.id} className="hover:bg-gray-50/50 transition-colors">
+                        <td className="py-3.5 px-4 font-semibold text-gray-900">{p.crop}</td>
+                        <td className="py-3.5 px-4 text-gray-600">{p.variety || 'Standard'}</td>
+                        <td className="py-3.5 px-4 text-gray-600">
+                          <span className="font-medium text-gray-900">{p.mandi}</span>, {p.state}
+                        </td>
+                        <td className="py-3.5 px-4 font-bold text-gray-900">
+                          ₹{p.modalPrice || p.price} <span className="text-xs font-normal text-gray-500">/{p.unit || 'quintal'}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-gray-500">
+                          {p.minPrice && p.maxPrice ? `₹${p.minPrice} - ₹${p.maxPrice}` : 'Normal range'}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${isPositive ? 'text-emerald-600' : 'text-red-600'}`}>
+                            {isPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+                            {isPositive ? '+' : ''}{p.priceChange || 0}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        {/* Section: Track Shipments */}
+        <section ref={trackingRef} className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
+                <Truck className="w-5 h-5 text-blue-600" />
+                Active Logistics & Dispatches
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Real status updates across highway transport corridors.
+              </p>
             </div>
             <a
-              href="/post-produce"
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white shadow-md hover:shadow-lg transition-all self-start sm:self-auto"
-              style={{ background: 'linear-gradient(135deg,#1a5c2a,#2d7a3e)' }}
+              href="/shipment-tracking"
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
             >
-              <Plus size={15} />
-              Post Produce
+              Open Interactive Road Map <ChevronRight className="w-4 h-4" />
             </a>
           </div>
 
-          {/* Nav tabs */}
-          <nav aria-label="Dashboard sections" className="flex gap-1 bg-card rounded-xl p-1 border border-border mb-6 overflow-x-auto">
-            {navItems.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => scrollTo(id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 whitespace-nowrap ${
-                  activeSection === id ? 'bg-primary text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
-                }`}
-              >
-                <Icon size={14} />
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          {/* ── Overview Cards ── */}
-          <section aria-label="Summary statistics" className="mb-8">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: 'Active Shipments', value: '2',                               Icon: Truck,        color: '#1a5c2a', bg: '#dcfce7', sub: '1 in transit' },
-                { label: 'Total Earnings',   value: `₹${(totalEarnings/1000).toFixed(0)}K`, Icon: IndianRupee,  color: '#c9a227', bg: '#fef9c3', sub: 'This season' },
-                { label: 'Orders Done',      value: '5',                               Icon: CheckCircle2, color: '#1a5c2a', bg: '#dcfce7', sub: 'All time' },
-                { label: 'Pending Orders',   value: '1',                               Icon: Clock,        color: '#c9a227', bg: '#fef9c3', sub: 'Awaiting dispatch' },
-              ].map((c) => (
-                <motion.div
-                  key={c.label}
-                  whileHover={{ y: -3, boxShadow: '0 8px 28px rgba(26,92,42,0.10)' }}
-                  className="bg-card rounded-xl p-4 border border-border transition-all duration-200 cursor-default"
-                >
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center mb-3" style={{ background: c.bg }}>
-                    <c.Icon size={18} style={{ color: c.color }} />
-                  </div>
-                  <p className="text-2xl font-bold text-foreground">{c.value}</p>
-                  <p className="text-xs font-semibold text-foreground mt-0.5">{c.label}</p>
-                  <p className="text-xs text-muted-foreground">{c.sub}</p>
-                </motion.div>
-              ))}
-            </div>
-          </section>
-
-          {/* ── Market Prices ── */}
-          <section ref={pricesRef} aria-labelledby="prices-h" className="mb-8 scroll-mt-20">
-            <div className="flex items-center justify-between mb-4">
-              <h2 id="prices-h" className="text-lg font-bold text-foreground">Today's Market Prices</h2>
-              <span className="text-xs text-muted-foreground bg-green-50 text-green-700 px-2 py-1 rounded-full border border-green-200">
-                Live • 06 Apr 2026
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {marketPrices.map((item, i) => (
-                <motion.div
-                  key={item.crop}
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.05, duration: 0.3, ease: 'easeOut' }}
-                  whileHover={{ y: -3, boxShadow: '0 8px 24px rgba(26,92,42,0.09)' }}
-                  className="bg-card rounded-xl p-4 border border-border transition-all duration-200"
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <span className="text-2xl" role="img" aria-label={item.crop}>{item.emoji}</span>
-                    <span className={`flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded-full ${item.change >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'}`}>
-                      {item.change >= 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}
-                      {Math.abs(item.change)}%
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {shipments.slice(0, 4).map((s) => (
+              <div key={s.id} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-mono font-semibold text-gray-500">#{s.referenceNumber}</span>
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                      {s.status}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-foreground">{item.crop}</p>
-                  <p className="text-[11px] text-muted-foreground">{item.variety}</p>
-                  <p className="text-xl font-bold mt-1" style={{ color: '#1a5c2a' }}>₹{item.price.toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] text-muted-foreground">{item.unit}</p>
-                  <div className="mt-2 pt-2 border-t border-border">
-                    <p className="text-[10px] text-muted-foreground truncate">{item.mandi}</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </section>
-
-          {/* ── Shipment Tracking ── */}
-          <section ref={trackingRef} aria-labelledby="tracking-h" className="mb-8 scroll-mt-20">
-            <div className="flex items-center justify-between mb-4">
-              <h2 id="tracking-h" className="text-lg font-bold text-foreground">Track Shipments</h2>
-              <a href="/shipment-tracking" className="text-xs text-primary font-semibold hover:underline flex items-center gap-1">
-                Full tracking <ChevronRight size={12} />
-              </a>
-            </div>
-            <div className="space-y-3">
-              {shipments.map((s, i) => {
-                const cfg = STATUS_CFG[s.status];
-                const stepIdx = STEPS.indexOf(s.status as typeof STEPS[number]);
-                return (
-                  <motion.div
-                    key={s.id}
-                    initial={{ opacity: 0, x: -14 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: i * 0.07, duration: 0.3, ease: 'easeOut' }}
-                    whileHover={{ y: -2, boxShadow: '0 6px 20px rgba(26,92,42,0.08)' }}
-                    className="bg-card rounded-xl p-4 border border-border transition-all duration-200"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${cfg.bg}`}>
-                          <cfg.Icon size={18} className={cfg.color} />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-foreground">{s.id}</span>
-                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${cfg.bg} ${cfg.color} ${cfg.border}`}>
-                              {s.status}
-                            </span>
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5">{s.crop} • {s.quantity}</p>
-                          <p className="text-xs text-muted-foreground">{s.origin} → {s.destination}</p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-bold text-foreground">₹{s.amount.toLocaleString('en-IN')}</p>
-                        <p className="text-xs text-muted-foreground">Exp: {s.expectedDelivery}</p>
-                        <a href={`/shipment-tracking?id=${s.id}`} className="inline-flex items-center gap-0.5 text-xs text-primary font-semibold hover:underline mt-0.5">
-                          Track <ChevronRight size={11} />
-                        </a>
-                      </div>
-                    </div>
-                    {/* Progress */}
-                    <div className="mt-3 flex items-center gap-0">
-                      {STEPS.map((step, idx) => {
-                        const done = idx <= stepIdx;
-                        return (
-                          <div key={step} className="flex items-center flex-1">
-                            <div className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors duration-300 ${done ? 'bg-primary' : 'bg-muted'}`} />
-                            {idx < STEPS.length - 1 && (
-                              <div className={`flex-1 h-0.5 transition-colors duration-300 ${idx < stepIdx ? 'bg-primary' : 'bg-muted'}`} />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="flex justify-between mt-1">
-                      {STEPS.map((step) => (
-                        <span key={step} className="text-[10px] text-muted-foreground">{step}</span>
-                      ))}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* ── Order History ── */}
-          <section ref={historyRef} aria-labelledby="history-h" className="mb-8 scroll-mt-20">
-            <h2 id="history-h" className="text-lg font-bold text-foreground mb-4">Order History</h2>
-            <div className="bg-card rounded-xl border border-border overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm" role="table">
-                  <thead>
-                    <tr className="bg-muted/50 border-b border-border">
-                      {['Order ID', 'Crop', 'Buyer', 'Amount', 'Date', 'Status'].map((h) => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orderHistory.map((o, i) => {
-                      const cfg = STATUS_CFG[o.status];
-                      return (
-                        <motion.tr
-                          key={o.id}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ delay: i * 0.04 }}
-                          className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
-                        >
-                          <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap">{o.id}</td>
-                          <td className="px-4 py-3">
-                            <p className="font-semibold text-foreground">{o.crop}</p>
-                            <p className="text-xs text-muted-foreground">{o.quantity}</p>
-                          </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">{o.buyer}</td>
-                          <td className="px-4 py-3 font-bold text-foreground whitespace-nowrap">₹{o.amount.toLocaleString('en-IN')}</td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">{o.date}</td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs font-semibold px-2 py-1 rounded-full border whitespace-nowrap ${cfg.bg} ${cfg.color} ${cfg.border}`}>
-                              {o.status}
-                            </span>
-                          </td>
-                        </motion.tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                  <h3 className="font-bold text-gray-900 text-base">{s.crop || 'Agricultural Produce'} • {s.quantity} {s.unit || 'Qtl'}</h3>
+                  <p className="text-xs text-gray-600 mt-1">
+                    Route: <span className="font-medium text-gray-900">{s.origin}</span> → <span className="font-medium text-gray-900">{s.destination}</span>
+                  </p>
+                </div>
+                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+                  <span>Carrier: {s.logisticsPartner || 'AgriLogistics'}</span>
+                  <span>Expected: {s.expectedDelivery}</span>
+                </div>
               </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Section: Farmer's Listings */}
+        <section ref={historyRef} className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
+                <History className="w-5 h-5 text-teal-600" />
+                My Produce Inventory
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">Listings currently visible to buyers on KisanUnnati Nexus.</p>
             </div>
-          </section>
-        </main>
+            <a
+              href="/post-produce"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Listing
+            </a>
+          </div>
 
-        {/* ── Voice FAB ── */}
-        <motion.button
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.94 }}
-          onClick={() => setVoiceOpen(true)}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full text-white shadow-xl flex items-center justify-center z-40 hover:shadow-2xl transition-shadow"
-          style={{ background: 'linear-gradient(135deg,#1a5c2a,#2d7a3e)' }}
-          aria-label="Open voice assistant"
-        >
-          <Mic size={22} />
-        </motion.button>
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            {listings.length === 0 ? (
+              <div className="p-8 text-center">
+                <Sprout className="w-10 h-10 text-gray-300 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-gray-700">No produce listings yet</p>
+                <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
+                  Post your crop details, quantity, and asking price to begin receiving procurement bids from verified buyers.
+                </p>
+                <a
+                  href="/post-produce"
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                >
+                  <Plus className="w-4 h-4" /> Create First Listing
+                </a>
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {listings.map((item) => (
+                  <div key={item.id} className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 hover:bg-gray-50/50 transition-colors">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-gray-900 text-base">{item.crop}</span>
+                        {item.variety && <span className="text-xs text-gray-500 font-medium">({item.variety})</span>}
+                        {item.certifiedOrganic && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-800">
+                            ORGANIC
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700">
+                          {item.quality}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-600 mt-1">
+                        Stock: <span className="font-semibold text-gray-900">{item.quantityAvailable} {item.unit}</span> • Asking: <span className="font-semibold text-emerald-700">₹{item.askingPrice} / {item.unit}</span> • Location: {item.location}
+                      </p>
+                    </div>
 
-        {/* ── Voice Assistant ── */}
-        <VoiceAssistant
-          open={voiceOpen}
-          onClose={() => setVoiceOpen(false)}
-          onNavigate={(section) => scrollTo(section)}
-        />
-      </div>
-    </>
+                    <div className="flex items-center gap-3">
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                        {item.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* Voice / AI Assistant Modal */}
+      <VoiceAssistant
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        onNavigate={scrollTo}
+      />
+    </div>
   );
 }

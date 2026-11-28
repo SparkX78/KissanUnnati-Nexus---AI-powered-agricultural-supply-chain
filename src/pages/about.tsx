@@ -56,10 +56,10 @@ export default function AboutPage() {
               className="grid grid-cols-2 gap-4"
             >
               {[
-                { value: '10,000+', label: 'Farmers Onboarded', color: '#1a5c2a', bg: '#dcfce7' },
-                { value: '₹50Cr+',  label: 'Trade Enabled',     color: '#c9a227', bg: '#fef9c3' },
-                { value: '28',      label: 'States Covered',    color: '#1a5c2a', bg: '#dcfce7' },
-                { value: '500+',    label: 'Logistics Partners', color: '#c9a227', bg: '#fef9c3' },
+                { value: '01', label: 'List available produce', color: '#1a5c2a', bg: '#dcfce7' },
+                { value: '02', label: 'Discover suppliers',     color: '#c9a227', bg: '#fef9c3' },
+                { value: '03', label: 'Coordinate transport',   color: '#1a5c2a', bg: '#dcfce7' },
+                { value: '04', label: 'Track delivery',         color: '#c9a227', bg: '#fef9c3' },
               ].map((s) => (
                 <div key={s.label} className="rounded-xl p-5 border border-border text-center" style={{ background: s.bg }}>
                   <p className="text-3xl font-bold" style={{ color: s.color }}>{s.value}</p>

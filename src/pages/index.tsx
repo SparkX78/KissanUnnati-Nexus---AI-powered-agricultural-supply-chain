@@ -256,17 +256,17 @@ export default function HomePage() {
                 className="text-5xl sm:text-6xl lg:text-7xl font-bold leading-[1.05] tracking-tight"
                 style={{ fontFamily: 'Sora, sans-serif' }}
               >
-                <span style={{ color: '#1a5c2a' }}>KisanUnnati</span>
+                <span style={{ color: '#1a5c2a' }}>Smart Agritech</span>
                 <br />
-                <span style={{ color: '#c9a227' }}>Nexus</span>
+                <span style={{ color: '#c9a227' }}>Supply Chain Platform</span>
+                <span className="block mt-3 text-2xl sm:text-3xl lg:text-4xl leading-tight text-foreground">{'for Farmers and Businesses'}</span>
               </motion.h1>
 
               <motion.p
                 variants={fadeUp}
                 className="text-lg sm:text-xl text-muted-foreground leading-relaxed max-w-lg"
               >
-                Smart Agritech Supply Chain Platform for Farmers and Businesses — connecting
-                produce, logistics, and markets in one trusted ecosystem.
+                  KisanUnnati Nexus connects farmers, buyers and transport partners to make produce discovery and delivery easier to coordinate.
               </motion.p>
 
               <motion.div variants={fadeUp} className="flex flex-wrap gap-3">
@@ -298,9 +298,9 @@ export default function HomePage() {
                 className="flex flex-wrap items-center gap-4 pt-2"
               >
                 {[
-                  { icon: ShieldCheck, text: 'Govt. Verified' },
-                  { icon: Users, text: '10,000+ Farmers' },
-                  { icon: Zap, text: 'Real-time Tracking' },
+                  { icon: ShieldCheck, text: 'Role-based access' },
+                  { icon: Users, text: 'Farmer and buyer tools' },
+                  { icon: Zap, text: 'Shipment workflows' },
                 ].map((badge) => (
                   <div key={badge.text} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <badge.icon size={14} className="text-primary" />
@@ -327,10 +327,10 @@ export default function HomePage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div className="flex flex-wrap items-center justify-center gap-8 sm:gap-16">
               {[
-                { value: '10,000+', label: 'Farmers' },
-                { value: '500+', label: 'Logistics Partners' },
-                { value: '₹50Cr+', label: 'Trade Enabled' },
-                { value: '28', label: 'States Covered' },
+                { value: '01', label: 'List produce' },
+                { value: '02', label: 'Connect with buyers' },
+                { value: '03', label: 'Coordinate delivery' },
+                { value: '04', label: 'Track shipment' },
               ].map((stat) => (
                 <div key={stat.label} className="text-center">
                   <div
@@ -645,7 +645,7 @@ export default function HomePage() {
               </h3>
               <ul className="space-y-3">
                 {[
-                  'Browse verified produce listings from 10,000+ farmers',
+                  'Browse produce listings and compare suppliers',
                   'Negotiate and close deals on the platform',
                   'Manage bulk orders with automated workflows',
                   'Real-time supply chain visibility dashboard',

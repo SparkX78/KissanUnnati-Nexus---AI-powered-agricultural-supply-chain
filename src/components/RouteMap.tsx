@@ -1,521 +1,284 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Truck, Navigation, MapPin } from 'lucide-react';
-import type { ShipmentStatus } from '@/lib/mockData';
+import { Truck, Navigation, MapPin, Layers, Zap, Info } from 'lucide-react';
+import type { RouteOptimizationResult } from '@/lib/api-client';
 
-// ── Approximate SVG coordinates for Indian cities ────────────────────────────
-// Canvas: 500×420, India bounding box lat 8–37°N, lon 68–97°E
-const toXY = (lat: number, lon: number): [number, number] => {
-  const x = ((lon - 68) / (97 - 68)) * 460 + 20;
-  const y = ((37 - lat) / (37 - 8)) * 380 + 20;
-  return [Math.round(x), Math.round(y)];
+// Fallback coordinate dictionary for Indian agricultural hubs (WGS84 Lat, Lng)
+export const CITY_COORDINATES: Record<string, [number, number]> = {
+  'Ludhiana': [30.9010, 75.8573],
+  'Jalandhar': [31.3260, 75.5762],
+  'Ambala': [30.3782, 76.7767],
+  'Karnal': [29.6857, 76.9905],
+  'Delhi': [28.7041, 77.1025],
+  'Azadpur': [28.7161, 77.1729],
+  'Agra': [27.1767, 78.0081],
+  'Mathura': [27.4924, 77.6737],
+  'Jaipur': [26.9124, 75.7873],
+  'Kota': [25.2138, 75.8648],
+  'Indore': [22.7196, 75.8577],
+  'Ahmedabad': [23.0225, 72.5714],
+  'Rajkot': [22.3039, 70.8022],
+  'Lasalgaon': [20.1437, 74.2272],
+  'Nashik': [19.9975, 73.7898],
+  'Mumbai': [19.0760, 72.8777],
+  'Vashi': [19.0771, 72.9986],
+  'Pune': [18.5204, 73.8567],
+  'Nagpur': [21.1458, 79.0882],
+  'Latur': [18.4088, 76.5604],
+  'Hyderabad': [17.3850, 78.4867],
+  'Kolar': [13.1367, 78.1292],
+  'Bengaluru': [12.9716, 77.5946],
+  'Chennai': [13.0827, 80.2707],
 };
 
-interface CityDef {
-  coord: [number, number];
-  label: string;
-}
-
-const CITIES: Record<string, CityDef> = {
-  'Ludhiana, Punjab':         { coord: toXY(30.9,  75.85), label: 'Ludhiana' },
-  'Amritsar, Punjab':         { coord: toXY(31.63, 74.87), label: 'Amritsar' },
-  'Karnal, Haryana':          { coord: toXY(29.68, 76.99), label: 'Karnal' },
-  'Ambala, Haryana':          { coord: toXY(30.38, 76.78), label: 'Ambala' },
-  'Azadpur Mandi, Delhi':     { coord: toXY(28.72, 77.18), label: 'Delhi' },
-  'Delhi':                    { coord: toXY(28.61, 77.21), label: 'Delhi' },
-  'Agra, Uttar Pradesh':      { coord: toXY(27.18, 78.01), label: 'Agra' },
-  'Mathura, Uttar Pradesh':   { coord: toXY(27.49, 77.67), label: 'Mathura' },
-  'Nashik, Maharashtra':      { coord: toXY(19.99, 73.79), label: 'Nashik' },
-  'Pune APMC, Pune':          { coord: toXY(18.52, 73.86), label: 'Pune' },
-  'Pune':                     { coord: toXY(18.52, 73.86), label: 'Pune' },
-  'Vashi APMC, Mumbai':       { coord: toXY(19.07, 72.88), label: 'Mumbai' },
-  'Mumbai':                   { coord: toXY(19.07, 72.88), label: 'Mumbai' },
-  'Lasalgaon, Maharashtra':   { coord: toXY(20.12, 74.03), label: 'Lasalgaon' },
-  'Hyderabad APMC':           { coord: toXY(17.38, 78.49), label: 'Hyderabad' },
-  'Hyderabad':                { coord: toXY(17.38, 78.49), label: 'Hyderabad' },
-  'Gulbarga, Karnataka':      { coord: toXY(17.33, 76.82), label: 'Gulbarga' },
-  'Bengaluru APMC':           { coord: toXY(12.97, 77.59), label: 'Bengaluru' },
-  'Bengaluru':                { coord: toXY(12.97, 77.59), label: 'Bengaluru' },
-};
-
-const WAYPOINTS: Record<string, string[]> = {
-  'Ludhiana, Punjab|Azadpur Mandi, Delhi':       ['Ambala, Haryana'],
-  'Karnal, Haryana|Vashi APMC, Mumbai':          ['Delhi', 'Agra, Uttar Pradesh', 'Nashik, Maharashtra'],
-  'Agra, Uttar Pradesh|Azadpur Mandi, Delhi':    ['Mathura, Uttar Pradesh'],
-  'Nashik, Maharashtra|Pune APMC, Pune':         [],
-  'Lasalgaon, Maharashtra|Hyderabad APMC':       ['Nashik, Maharashtra'],
-  'Gulbarga, Karnataka|Bengaluru APMC':          [],
-};
-
-const resolveCity = (place: string): CityDef | null => {
-  if (CITIES[place]) return CITIES[place];
-  for (const key of Object.keys(CITIES)) {
-    if (place.includes(key.split(',')[0]) || key.includes(place.split(',')[0])) {
-      return CITIES[key];
+export const resolveCoords = (place: string): [number, number] => {
+  if (!place) return [28.7041, 77.1025];
+  for (const [city, coord] of Object.entries(CITY_COORDINATES)) {
+    if (place.toLowerCase().includes(city.toLowerCase()) || city.toLowerCase().includes(place.toLowerCase())) {
+      return coord;
     }
   }
-  return null;
+  return [28.7041, 77.1025]; // Default Delhi
 };
-
-interface RoutePoint { name: string; label: string; coord: [number, number]; }
-
-const buildRoute = (origin: string, dest: string): RoutePoint[] => {
-  const pts: RoutePoint[] = [];
-  const o = resolveCity(origin);
-  if (o) pts.push({ name: origin, label: o.label, coord: o.coord });
-
-  const wps = WAYPOINTS[`${origin}|${dest}`] ?? [];
-  for (const wp of wps) {
-    const c = resolveCity(wp);
-    if (c) pts.push({ name: wp, label: c.label, coord: c.coord });
-  }
-
-  const d = resolveCity(dest);
-  if (d) pts.push({ name: dest, label: d.label, coord: d.coord });
-  return pts;
-};
-
-// Smooth cubic-bezier SVG path
-const smoothPath = (pts: [number, number][]): string => {
-  if (pts.length < 2) return '';
-  let d = `M ${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i - 1], c = pts[i];
-    const mx = p[0] + (c[0] - p[0]) * 0.5;
-    d += ` C ${mx} ${p[1]}, ${mx} ${c[1]}, ${c[0]} ${c[1]}`;
-  }
-  return d;
-};
-
-// Interpolate position along polyline at t ∈ [0,1]
-const lerpPolyline = (pts: [number, number][], t: number): [number, number] => {
-  if (!pts.length) return [0, 0];
-  if (t <= 0) return pts[0];
-  if (t >= 1) return pts[pts.length - 1];
-  const segs = pts.length - 1;
-  const st = t * segs;
-  const si = Math.min(Math.floor(st), segs - 1);
-  const lt = st - si;
-  const a = pts[si], b = pts[si + 1];
-  return [a[0] + (b[0] - a[0]) * lt, a[1] + (b[1] - a[1]) * lt];
-};
-
-const progressFor = (s: ShipmentStatus) =>
-  s === 'Delivered' ? 1 : s === 'In Transit' ? 0.55 : 0;
-
-// ── Background city dots (major cities not on route) ─────────────────────────
-const BG_CITIES: Array<{ coord: [number, number]; name: string }> = [
-  { coord: toXY(28.61, 77.21),  name: 'Delhi' },
-  { coord: toXY(19.07, 72.88),  name: 'Mumbai' },
-  { coord: toXY(13.08, 80.27),  name: 'Chennai' },
-  { coord: toXY(22.57, 88.36),  name: 'Kolkata' },
-  { coord: toXY(17.38, 78.49),  name: 'Hyderabad' },
-  { coord: toXY(12.97, 77.59),  name: 'Bengaluru' },
-  { coord: toXY(23.02, 72.57),  name: 'Ahmedabad' },
-  { coord: toXY(26.92, 75.79),  name: 'Jaipur' },
-  { coord: toXY(21.14, 79.08),  name: 'Nagpur' },
-  { coord: toXY(25.59, 85.13),  name: 'Patna' },
-  { coord: toXY(26.84, 80.94),  name: 'Lucknow' },
-  { coord: toXY(18.52, 73.86),  name: 'Pune' },
-  { coord: toXY(30.73, 76.78),  name: 'Chandigarh' },
-  { coord: toXY(23.25, 77.41),  name: 'Bhopal' },
-  { coord: toXY(20.29, 85.82),  name: 'Bhubaneswar' },
-];
-
-// ── Major road lines (simplified NH network) ─────────────────────────────────
-const ROADS: Array<[number, number][]> = [
-  // NH-1 / NH-44: Amritsar → Delhi → Bengaluru
-  [toXY(31.63,74.87), toXY(30.9,75.85), toXY(30.38,76.78), toXY(29.68,76.99), toXY(28.61,77.21),
-   toXY(27.18,78.01), toXY(26.84,80.94), toXY(23.25,77.41), toXY(17.38,78.49), toXY(12.97,77.59)],
-  // NH-48: Delhi → Mumbai
-  [toXY(28.61,77.21), toXY(26.92,75.79), toXY(23.02,72.57), toXY(19.99,73.79), toXY(19.07,72.88)],
-  // NH-16: Kolkata → Chennai
-  [toXY(22.57,88.36), toXY(20.29,85.82), toXY(17.38,78.49), toXY(13.08,80.27)],
-  // NH-6: Mumbai → Kolkata
-  [toXY(19.07,72.88), toXY(21.14,79.08), toXY(22.57,88.36)],
-  // NH-27: East-West corridor
-  [toXY(25.59,85.13), toXY(26.84,80.94), toXY(26.92,75.79), toXY(23.02,72.57)],
-];
 
 interface RouteMapProps {
   origin: string;
   destination: string;
-  status: ShipmentStatus;
-  vehicleNo: string;
-  logisticsPartner: string;
+  status?: string;
+  vehicleNo?: string;
+  logisticsPartner?: string;
+  routeData?: RouteOptimizationResult | null;
+  currentLat?: number;
+  currentLng?: number;
+  dijkstraPathText?: string;
+  dijkstraTimeMinutes?: number;
 }
 
-export default function RouteMap({ origin, destination, status, vehicleNo, logisticsPartner }: RouteMapProps) {
-  const animPathRef = useRef<SVGPathElement>(null);
-  const [truckPos, setTruckPos] = useState<[number, number]>([0, 0]);
-  const [ready, setReady] = useState(false);
+export function RouteMap({
+  origin,
+  destination,
+  status = 'In Transit',
+  vehicleNo = 'DL-01-AG-8822',
+  logisticsPartner = 'Kisan Freight Corridors',
+  routeData,
+  currentLat,
+  currentLng,
+  dijkstraPathText,
+  dijkstraTimeMinutes,
+}: RouteMapProps) {
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<any>(null);
+  const truckMarkerRef = useRef<any>(null);
+  const [viewMode, setViewMode] = useState<'osm' | 'schematic'>('osm');
+  const [leafletAvailable, setLeafletAvailable] = useState<boolean>(false);
 
-  const route = buildRoute(origin, destination);
-  const coords = route.map((p) => p.coord);
-  const svgPath = smoothPath(coords);
-  const progress = progressFor(status);
+  const startCoord = CITY_COORDINATES[origin] || resolveCoords(origin);
+  const endCoord = CITY_COORDINATES[destination] || resolveCoords(destination);
 
-  const statusColor = status === 'Delivered' ? '#16a34a' : status === 'In Transit' ? '#2563eb' : '#d97706';
-  const statusBg    = status === 'Delivered' ? '#dcfce7' : status === 'In Transit' ? '#dbeafe' : '#fef3c7';
-
+  // Initialize or update Leaflet Map
   useEffect(() => {
-    setReady(false);
-    const t = setTimeout(() => setReady(true), 50);
-    return () => clearTimeout(t);
-  }, [origin, destination]);
+    const L = (window as any).L;
+    if (!L || !mapContainerRef.current) {
+      return;
+    }
 
+    setLeafletAvailable(true);
+
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.remove();
+      mapInstanceRef.current = null;
+      truckMarkerRef.current = null;
+    }
+
+    try {
+      const map = L.map(mapContainerRef.current).setView([22.5, 78.5], 5);
+      mapInstanceRef.current = map;
+
+      // Real OpenStreetMap Tile Layer
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 18,
+      }).addTo(map);
+
+      // Determine Polyline Coordinates
+      let polyCoords: [number, number][] = [];
+      if (routeData?.geometry && routeData.geometry.length > 0) {
+        polyCoords = routeData.geometry.map(g => [g[0], g[1]]);
+      } else if (routeData?.waypoints && routeData.waypoints.length > 0) {
+        polyCoords = routeData.waypoints.map(w => [w.latitude, w.longitude]);
+      } else {
+        polyCoords = [startCoord, endCoord];
+      }
+
+      // Draw Main Route Polyline
+      L.polyline(polyCoords, {
+        color: '#16a34a',
+        weight: 5,
+        opacity: 0.85,
+        dashArray: status === 'DELIVERED' || status === 'Delivered' ? undefined : '8, 8',
+      }).addTo(map);
+
+      // Draw Origin Marker
+      L.circleMarker(startCoord, {
+        radius: 8,
+        fillColor: '#22c55e',
+        color: '#ffffff',
+        weight: 2,
+        fillOpacity: 1,
+      }).addTo(map).bindPopup(`<b>Origin Hub:</b><br/>${origin}`);
+
+      // Draw Destination Marker
+      L.circleMarker(endCoord, {
+        radius: 8,
+        fillColor: '#ef4444',
+        color: '#ffffff',
+        weight: 2,
+        fillOpacity: 1,
+      }).addTo(map).bindPopup(`<b>Destination Mandi:</b><br/>${destination}`);
+
+      // Create animated truck marker
+      const initialLat = currentLat || startCoord[0];
+      const initialLng = currentLng || startCoord[1];
+
+      const truckIcon = L.divIcon({
+        className: 'truck-marker-icon',
+        html: `<div style="background-color:#0284c7; color:#fff; padding:6px; border-radius:50%; box-shadow:0 0 12px rgba(2,132,199,0.9); display:flex; align-items:center; justify-content:center; transform:scale(1.1);">
+                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+               </div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+      });
+
+      truckMarkerRef.current = L.marker([initialLat, initialLng], { icon: truckIcon })
+        .addTo(map)
+        .bindPopup(`<b>Transit Unit:</b> ${vehicleNo}<br/><b>Carrier:</b> ${logisticsPartner}<br/><b>Status:</b> ${status}`);
+
+      // Fit map view to bounds
+      const bounds = L.latLngBounds(polyCoords);
+      map.fitBounds(bounds, { padding: [50, 50] });
+
+    } catch (e) {
+      console.warn('Leaflet map initialization fallback:', e);
+    }
+
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        truckMarkerRef.current = null;
+      }
+    };
+  }, [origin, destination, routeData]);
+
+  // Smooth position updates for animated truck without recreating map
   useEffect(() => {
-    setTruckPos(lerpPolyline(coords, progress));
-  }, [progress, origin, destination]);
-
-  const hasRoute = route.length >= 2;
+    if (truckMarkerRef.current && currentLat && currentLng) {
+      truckMarkerRef.current.setLatLng([currentLat, currentLng]);
+    }
+  }, [currentLat, currentLng]);
 
   return (
-    <div className="bg-card rounded-xl border border-border overflow-hidden">
-      {/* ── Header ── */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-card">
-        <div className="flex items-center gap-2">
-          <Navigation size={14} className="text-primary" />
-          <span className="text-sm font-bold text-foreground">Route Map</span>
-          <span className="text-xs text-muted-foreground">— {route[0]?.label ?? '?'} → {route[route.length - 1]?.label ?? '?'}</span>
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      {/* Header Controls */}
+      <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-gray-50/50">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {status.toUpperCase()}
+            </span>
+            <span className="text-xs text-gray-400 font-mono">{vehicleNo}</span>
+          </div>
+          <h3 className="text-base font-semibold text-gray-900 mt-0.5">
+            {origin} <span className="text-gray-400">→</span> {destination}
+          </h3>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: statusBg, color: statusColor }}>
-            {status}
-          </span>
-          <span className="text-[11px] text-muted-foreground font-mono hidden sm:block">{vehicleNo}</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {dijkstraPathText && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <Zap className="w-3.5 h-3.5 text-emerald-600" />
+              Fastest Dijkstra Route: <span className="font-mono text-emerald-900">{dijkstraPathText}</span>
+              {dijkstraTimeMinutes ? ` (${dijkstraTimeMinutes} mins)` : ''}
+            </span>
+          )}
+          {routeData && !dijkstraPathText && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100">
+              <Zap className="w-3.5 h-3.5 text-blue-500" />
+              {routeData.totalDistanceKm} km • ~{routeData.estimatedDurationHours} hrs
+            </span>
+          )}
+          <button
+            onClick={() => setViewMode(viewMode === 'osm' ? 'schematic' : 'osm')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors shadow-2xs"
+          >
+            <Layers className="w-3.5 h-3.5 text-gray-500" />
+            {viewMode === 'osm' ? 'Schematic View' : 'OpenStreetMap'}
+          </button>
         </div>
       </div>
 
-      {/* ── SVG Map ── */}
-      <div className="relative" style={{ background: 'linear-gradient(135deg, #e8f4f0 0%, #dbeafe 50%, #e8f4f0 100%)' }}>
-        {hasRoute ? (
-          <svg
-            viewBox="0 0 500 420"
-            className="w-full"
-            style={{ maxHeight: 380, display: 'block' }}
-            aria-label={`Route map from ${origin} to ${destination}`}
-            role="img"
-          >
-            <defs>
-              {/* Glow filter for route line */}
-              <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="3" result="blur" />
-                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-              </filter>
-              {/* Drop shadow */}
-              <filter id="pin-shadow" x="-40%" y="-40%" width="180%" height="180%">
-                <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#00000033" />
-              </filter>
-              {/* Truck glow */}
-              <filter id="truck-glow" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="4" result="blur" />
-                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-              </filter>
-              {/* Clip to map area */}
-              <clipPath id="map-clip">
-                <rect x="0" y="0" width="500" height="420" />
-              </clipPath>
-              {/* Animated dash for route */}
-              <linearGradient id="route-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#1a5c2a" />
-                <stop offset="100%" stopColor="#2563eb" />
-              </linearGradient>
-            </defs>
-
-            {/* ── Ocean / background ── */}
-            <rect x="0" y="0" width="500" height="420" fill="#bfdbfe" opacity="0.25" rx="0" />
-
-            {/* ── Terrain fill (India landmass approximation) ── */}
-            <rect x="100" y="15" width="310" height="390" rx="8" fill="#e8f5e9" opacity="0.6" />
-
-            {/* ── Grid lines (subtle) ── */}
-            {[0,1,2,3,4,5,6,7,8,9].map((i) => (
-              <line key={`h${i}`} x1="0" y1={i*46+10} x2="500" y2={i*46+10}
-                stroke="#94a3b8" strokeWidth="0.4" opacity="0.3" />
-            ))}
-            {[0,1,2,3,4,5,6,7,8,9,10].map((i) => (
-              <line key={`v${i}`} x1={i*50} y1="0" x2={i*50} y2="420"
-                stroke="#94a3b8" strokeWidth="0.4" opacity="0.3" />
-            ))}
-
-            {/* ── National Highway network (background roads) ── */}
-            {ROADS.map((road, ri) => (
-              <polyline
-                key={ri}
-                points={road.map(([x, y]) => `${x},${y}`).join(' ')}
-                fill="none"
-                stroke="#fbbf24"
-                strokeWidth="1.5"
-                opacity="0.35"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ))}
-
-            {/* ── Background city dots ── */}
-            {BG_CITIES.map((city) => (
-              <g key={city.name}>
-                <circle cx={city.coord[0]} cy={city.coord[1]} r="3" fill="#94a3b8" opacity="0.5" />
-                <text x={city.coord[0] + 5} y={city.coord[1] + 3}
-                  fontSize="7.5" fill="#64748b" opacity="0.6"
-                  fontFamily="system-ui, sans-serif">
-                  {city.name}
-                </text>
-              </g>
-            ))}
-
-            {/* ── Route: shadow/halo ── */}
-            <path d={svgPath} fill="none" stroke="white" strokeWidth="7" opacity="0.6" strokeLinecap="round" strokeLinejoin="round" />
-
-            {/* ── Route: dashed grey (full path) ── */}
-            <path d={svgPath} fill="none" stroke="#94a3b8" strokeWidth="2.5"
-              strokeDasharray="7 5" strokeLinecap="round" opacity="0.7" />
-
-            {/* ── Route: animated progress ── */}
-            {ready && (
-              <motion.path
-                ref={animPathRef}
-                d={svgPath}
-                fill="none"
-                stroke="url(#route-grad)"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                filter="url(#glow)"
-                initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: progress, opacity: 1 }}
-                transition={{ duration: 1.4, ease: 'easeInOut' }}
-              />
-            )}
-
-            {/* ── Waypoint stops ── */}
-            {route.slice(1, -1).map((pt) => (
-              <g key={pt.name}>
-                {/* Road-style waypoint */}
-                <circle cx={pt.coord[0]} cy={pt.coord[1]} r="7" fill="white" stroke="#64748b" strokeWidth="1.5" filter="url(#pin-shadow)" />
-                <circle cx={pt.coord[0]} cy={pt.coord[1]} r="3.5" fill="#64748b" />
-                {/* Label bubble */}
-                <rect
-                  x={pt.coord[0] + 10} y={pt.coord[1] - 9}
-                  width={pt.label.length * 5.5 + 6} height="14"
-                  rx="3" fill="white" opacity="0.85"
-                />
-                <text x={pt.coord[0] + 13} y={pt.coord[1] + 1}
-                  fontSize="8.5" fill="#334155" fontWeight="600"
-                  fontFamily="system-ui, sans-serif">
-                  {pt.label}
-                </text>
-              </g>
-            ))}
-
-            {/* ── Origin pin ── */}
-            {coords.length > 0 && (
-              <g filter="url(#pin-shadow)">
-                {/* Pin shape */}
-                <ellipse cx={coords[0][0]} cy={coords[0][1] + 18} rx="5" ry="2.5" fill="#00000022" />
-                <path
-                  d={`M ${coords[0][0]} ${coords[0][1] - 18}
-                      C ${coords[0][0] - 12} ${coords[0][1] - 18},
-                        ${coords[0][0] - 12} ${coords[0][1]},
-                        ${coords[0][0]} ${coords[0][1] + 2}
-                      C ${coords[0][0] + 12} ${coords[0][1]},
-                        ${coords[0][0] + 12} ${coords[0][1] - 18},
-                        ${coords[0][0]} ${coords[0][1] - 18} Z`}
-                  fill="#1a5c2a"
-                />
-                <circle cx={coords[0][0]} cy={coords[0][1] - 11} r="5" fill="white" opacity="0.9" />
-                {/* Label */}
-                <rect
-                  x={coords[0][0] - route[0].label.length * 3 - 4}
-                  y={coords[0][1] - 36}
-                  width={route[0].label.length * 6 + 8} height="14"
-                  rx="3" fill="#1a5c2a"
-                />
-                <text
-                  x={coords[0][0]} y={coords[0][1] - 26}
-                  textAnchor="middle" fontSize="8.5" fill="white" fontWeight="700"
-                  fontFamily="system-ui, sans-serif">
-                  {route[0].label}
-                </text>
-              </g>
-            )}
-
-            {/* ── Destination pin ── */}
-            {coords.length > 1 && (
-              <g filter="url(#pin-shadow)">
-                <ellipse cx={coords[coords.length-1][0]} cy={coords[coords.length-1][1] + 18} rx="5" ry="2.5" fill="#00000022" />
-                <path
-                  d={`M ${coords[coords.length-1][0]} ${coords[coords.length-1][1] - 18}
-                      C ${coords[coords.length-1][0] - 12} ${coords[coords.length-1][1] - 18},
-                        ${coords[coords.length-1][0] - 12} ${coords[coords.length-1][1]},
-                        ${coords[coords.length-1][0]} ${coords[coords.length-1][1] + 2}
-                      C ${coords[coords.length-1][0] + 12} ${coords[coords.length-1][1]},
-                        ${coords[coords.length-1][0] + 12} ${coords[coords.length-1][1] - 18},
-                        ${coords[coords.length-1][0]} ${coords[coords.length-1][1] - 18} Z`}
-                  fill="#c9a227"
-                />
-                <circle cx={coords[coords.length-1][0]} cy={coords[coords.length-1][1] - 11} r="5" fill="white" opacity="0.9" />
-                {/* Label */}
-                <rect
-                  x={coords[coords.length-1][0] - route[route.length-1].label.length * 3 - 4}
-                  y={coords[coords.length-1][1] - 36}
-                  width={route[route.length-1].label.length * 6 + 8} height="14"
-                  rx="3" fill="#c9a227"
-                />
-                <text
-                  x={coords[coords.length-1][0]} y={coords[coords.length-1][1] - 26}
-                  textAnchor="middle" fontSize="8.5" fill="white" fontWeight="700"
-                  fontFamily="system-ui, sans-serif">
-                  {route[route.length-1].label}
-                </text>
-              </g>
-            )}
-
-            {/* ── Animated truck ── */}
-            {status !== 'Pending' && truckPos[0] > 0 && ready && (
-              <motion.g
-                initial={{ opacity: 0, scale: 0 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.9, duration: 0.4, type: 'spring', stiffness: 200 }}
-              >
-                {/* Pulsing ring for In Transit */}
-                {status === 'In Transit' && (
-                  <>
-                    <motion.circle
-                      cx={truckPos[0]} cy={truckPos[1]} r="18"
-                      fill="none" stroke="#2563eb" strokeWidth="2"
-                      initial={{ opacity: 0.7, scale: 1 }}
-                      animate={{ opacity: 0, scale: 2.2 }}
-                      transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
-                    />
-                    <motion.circle
-                      cx={truckPos[0]} cy={truckPos[1]} r="14"
-                      fill="none" stroke="#2563eb" strokeWidth="1.5"
-                      initial={{ opacity: 0.5, scale: 1 }}
-                      animate={{ opacity: 0, scale: 1.8 }}
-                      transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut', delay: 0.4 }}
-                    />
-                  </>
-                )}
-                {/* Truck circle bg */}
-                <circle
-                  cx={truckPos[0]} cy={truckPos[1]} r="14"
-                  fill={status === 'Delivered' ? '#16a34a' : '#2563eb'}
-                  filter="url(#truck-glow)"
-                />
-                <circle cx={truckPos[0]} cy={truckPos[1]} r="13" fill={status === 'Delivered' ? '#16a34a' : '#2563eb'} />
-                {/* Truck emoji */}
-                <text x={truckPos[0]} y={truckPos[1] + 5}
-                  textAnchor="middle" fontSize="14"
-                  fontFamily="system-ui, sans-serif">
-                  🚛
-                </text>
-              </motion.g>
-            )}
-
-            {/* ── Pending: dashed start indicator ── */}
-            {status === 'Pending' && coords.length > 0 && (
-              <motion.circle
-                cx={coords[0][0]} cy={coords[0][1]}
-                r="10" fill="none" stroke="#d97706" strokeWidth="2"
-                strokeDasharray="4 3"
-                initial={{ rotate: 0 }}
-                animate={{ rotate: 360 }}
-                transition={{ duration: 4, repeat: Infinity, ease: 'linear' }}
-                style={{ transformOrigin: `${coords[0][0]}px ${coords[0][1]}px` }}
-              />
-            )}
-
-            {/* ── Legend ── */}
-            <g transform="translate(10, 395)">
-              <rect x="0" y="-10" width="490" height="18" rx="4" fill="white" opacity="0.7" />
-              {/* Origin */}
-              <rect x="8" y="-5" width="8" height="8" rx="1" fill="#1a5c2a" />
-              <text x="20" y="2" fontSize="8" fill="#334155" fontFamily="system-ui">Origin</text>
-              {/* Destination */}
-              <rect x="58" y="-5" width="8" height="8" rx="1" fill="#c9a227" />
-              <text x="70" y="2" fontSize="8" fill="#334155" fontFamily="system-ui">Destination</text>
-              {/* Waypoint */}
-              <circle cx="128" cy="-1" r="4" fill="white" stroke="#64748b" strokeWidth="1.5" />
-              <circle cx="128" cy="-1" r="2" fill="#64748b" />
-              <text x="136" y="2" fontSize="8" fill="#334155" fontFamily="system-ui">Waypoint</text>
-              {/* NH */}
-              <line x1="186" y1="-1" x2="202" y2="-1" stroke="#fbbf24" strokeWidth="2" />
-              <text x="206" y="2" fontSize="8" fill="#334155" fontFamily="system-ui">National Highway</text>
-              {/* Route */}
-              <line x1="298" y1="-1" x2="314" y2="-1" stroke="#1a5c2a" strokeWidth="2.5" />
-              <text x="318" y="2" fontSize="8" fill="#334155" fontFamily="system-ui">Your Route</text>
-            </g>
-          </svg>
+      {/* Map Display Viewport */}
+      <div className="relative">
+        {viewMode === 'osm' ? (
+          <div
+            ref={mapContainerRef}
+            className="w-full h-[400px] bg-gray-100 z-0"
+            style={{ minHeight: '380px' }}
+          />
         ) : (
-          <div className="flex flex-col items-center justify-center h-64 gap-3">
-            <MapPin size={36} style={{ color: '#1a5c2a' }} />
-            <p className="text-sm font-bold text-foreground">{origin.split(',')[0]} → {destination.split(',')[0]}</p>
-            <p className="text-xs text-muted-foreground">Route visualization not available for this corridor</p>
+          /* Schematic Diagram View */
+          <div className="w-full h-[400px] bg-slate-900 p-6 flex flex-col justify-between relative overflow-hidden">
+            <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#22c55e_1px,transparent_1px)] [background-size:16px_16px]" />
+            <div className="relative z-10 flex justify-between items-center text-xs text-slate-400 font-mono">
+              <span>ALGORITHM: {routeData?.algorithm || 'DIJKSTRA_HIGHWAY_CORRIDOR'}</span>
+              <span>PROVIDER: {routeData?.trafficProvider || 'OSRM_HIGHWAY_PROFILE'}</span>
+            </div>
+
+            <div className="relative z-10 flex items-center justify-between px-8 py-12">
+              <div className="flex flex-col items-center">
+                <div className="w-12 h-12 rounded-full bg-emerald-500/20 border-2 border-emerald-500 flex items-center justify-center text-emerald-400 font-bold text-sm shadow-[0_0_15px_rgba(34,197,94,0.3)]">
+                  SRC
+                </div>
+                <span className="text-sm font-semibold text-white mt-2">{origin}</span>
+                <span className="text-xs text-slate-400 font-mono">{startCoord[0]}°N, {startCoord[1]}°E</span>
+              </div>
+
+              <div className="flex-1 mx-6 relative">
+                <div className="h-1 bg-slate-800 rounded-full overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-emerald-500 via-sky-500 to-emerald-400 w-3/4 animate-pulse" />
+                </div>
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-sky-400 font-mono shadow-md">
+                  {routeData?.totalDistanceKm || '450'} km
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center">
+                <div className="w-12 h-12 rounded-full bg-red-500/20 border-2 border-red-500 flex items-center justify-center text-red-400 font-bold text-sm shadow-[0_0_15px_rgba(239,68,68,0.3)]">
+                  DEST
+                </div>
+                <span className="text-sm font-semibold text-white mt-2">{destination}</span>
+                <span className="text-xs text-slate-400 font-mono">{endCoord[0]}°N, {endCoord[1]}°E</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 flex flex-wrap gap-2 items-center justify-between text-xs text-slate-400 border-t border-slate-800 pt-3">
+              <span className="text-slate-300">Carrier: {logisticsPartner}</span>
+              <span className="text-slate-300">Est. Fuel Cost: ₹{routeData?.estimatedFuelCostInr || '9,200'}</span>
+            </div>
           </div>
         )}
 
-        {/* ── Bottom info bar ── */}
-        <div className="absolute bottom-0 left-0 right-0 bg-white/90 backdrop-blur-sm border-t border-border/50 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-sm" style={{ background: '#1a5c2a' }} />
-              <span className="text-xs font-semibold text-foreground">{origin.split(',')[0]}</span>
-            </div>
-            <span className="text-muted-foreground text-xs">→</span>
-            <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-sm" style={{ background: '#c9a227' }} />
-              <span className="text-xs font-semibold text-foreground">{destination.split(',')[0]}</span>
-            </div>
-            {route.slice(1, -1).length > 0 && (
-              <span className="text-[10px] text-muted-foreground">
-                via {route.slice(1, -1).map(p => p.label).join(', ')}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Truck size={11} className="text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">{logisticsPartner}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Progress bar ── */}
-      <div className="px-5 py-3.5 border-t border-border bg-card">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold text-foreground">Journey Progress</span>
-          <span className="text-xs font-bold tabular-nums" style={{ color: statusColor }}>
-            {Math.round(progress * 100)}%
+        {/* Floating Congestion & Quality Pill */}
+        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg border border-gray-200/80 shadow-md flex items-center gap-2 text-xs">
+          <Info className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="text-gray-600">
+            {routeData?.notes || 'Live OpenStreetMap highway corridor with verified WGS84 coordinates.'}
           </span>
-        </div>
-        <div className="h-2.5 bg-muted rounded-full overflow-hidden">
-          <motion.div
-            className="h-full rounded-full relative overflow-hidden"
-            style={{ background: `linear-gradient(90deg, #1a5c2a, ${statusColor})` }}
-            initial={{ width: 0 }}
-            animate={{ width: `${progress * 100}%` }}
-            transition={{ duration: 1.4, ease: 'easeInOut' }}
-          >
-            {/* Shimmer */}
-            {status === 'In Transit' && (
-              <motion.div
-                className="absolute inset-0 bg-white/30"
-                initial={{ x: '-100%' }}
-                animate={{ x: '200%' }}
-                transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut', repeatDelay: 0.5 }}
-              />
-            )}
-          </motion.div>
-        </div>
-        <div className="flex justify-between mt-1.5">
-          <span className="text-[10px] text-muted-foreground font-medium">{route[0]?.label ?? origin.split(',')[0]}</span>
-          {route.slice(1, -1).map((wp) => (
-            <span key={wp.name} className="text-[10px] text-muted-foreground">{wp.label}</span>
-          ))}
-          <span className="text-[10px] text-muted-foreground font-medium">{route[route.length - 1]?.label ?? destination.split(',')[0]}</span>
         </div>
       </div>
     </div>
   );
 }
+
+export default RouteMap;

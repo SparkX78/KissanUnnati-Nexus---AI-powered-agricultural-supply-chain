@@ -4,15 +4,19 @@
  * Standalone layout (no site header/footer)
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShoppingBag, LogOut, User, Search, Filter, MapPin, Calendar,
   CheckCircle2, ArrowLeft, Bell,
-  Package, Send, X, Star,
+  Package, Send, X, Star, Sparkles, Loader2,
 } from 'lucide-react';
-import { produceListings, sellerOffers } from '@/lib/mockData';
+import { sellerOffers } from '@/lib/mockData';
 import type { ProduceListing, SellerOffer, ProduceCategory } from '@/lib/mockData';
+import { clearSession, getAvailableProduceListings, getCurrentUser, createSellerOffer, getMyOffers } from '@/lib/api-client';
+import type { ProduceListingRecord } from '@/lib/api-client';
+import { semanticSupplierSearch } from '@/lib/api-client';
+import type { SemanticSearchResponse } from '@/lib/api-client';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -45,7 +49,11 @@ const EMPTY_OFFER: OfferForm = { quantity: '', offeredPrice: '', deliveryLocatio
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function SellerMarketplace() {
-  const [listings]                    = useState<ProduceListing[]>(produceListings);
+  const currentUser = getCurrentUser();
+  const currentUserName = [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') || currentUser?.email || 'Account';
+  const [listings, setListings] = useState<ProduceListing[]>([]);
+  const [listingsLoading, setListingsLoading] = useState(true);
+  const [listingsError, setListingsError] = useState('');
   const [myOffers, setMyOffers]       = useState<SellerOffer[]>(sellerOffers);
   const [search, setSearch]           = useState('');
   const [catFilter, setCatFilter]     = useState<ProduceCategory | 'All'>('All');
@@ -54,6 +62,107 @@ export default function SellerMarketplace() {
   const [offerForm, setOfferForm]     = useState<OfferForm>(EMPTY_OFFER);
   const [offerErrors, setOfferErrors] = useState<Partial<OfferForm>>({});
   const [offerSent, setOfferSent]     = useState(false);
+  const [semanticQuery, setSemanticQuery] = useState('');
+  const [semanticCommodity, setSemanticCommodity] = useState('');
+  const [semanticQuantity, setSemanticQuantity] = useState('');
+  const [semanticUnit, setSemanticUnit] = useState('quintal');
+  const [semanticBudget, setSemanticBudget] = useState('');
+  const [semanticLocation, setSemanticLocation] = useState('');
+  const [semanticGrade, setSemanticGrade] = useState('');
+  const [semanticResults, setSemanticResults] = useState<SemanticSearchResponse | null>(null);
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticError, setSemanticError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    getAvailableProduceListings()
+      .then(({ content }) => {
+        if (!active) return;
+        setListings(content.map((item: ProduceListingRecord) => ({
+          id: String(item.id),
+          farmerId: String(item.farmerId),
+          farmerName: item.farmerName,
+          farmerLocation: item.location || item.farmerLocation || '',
+          crop: item.crop,
+          variety: item.variety || '',
+          category: (item.category?.charAt(0) + item.category?.slice(1).toLowerCase()) as ProduceCategory,
+          emoji: item.crop.toLowerCase().includes('maize') || item.crop.toLowerCase().includes('corn') ? '🌽'
+            : item.category === 'GRAIN' ? '🌾' : item.category === 'VEGETABLE' ? '🥬'
+            : item.category === 'FRUIT' ? '🍎' : item.category === 'PULSE' ? '🫘' : '🌱',
+          quantityAvailable: item.quantityAvailable,
+          unit: item.unit,
+          askingPrice: item.askingPrice,
+          harvestDate: item.harvestDate || '',
+          availableFrom: item.availableFrom || '',
+          description: item.description || '',
+          quality: (item.quality?.replace('_', ' ').replace('GRADE', 'Grade') || 'Grade A') as ProduceListing['quality'],
+          status: item.status === 'OFFER_RECEIVED' ? 'Offer Received' : item.status === 'SOLD' ? 'Sold' : item.status === 'EXPIRED' ? 'Expired' : 'Available',
+          postedDate: item.createdAt || '',
+          offersCount: item.offersCount || 0,
+        })));
+      })
+      .catch((error) => {
+        if (active) setListingsError(error instanceof Error ? error.message : 'Could not load live produce listings.');
+      })
+      .finally(() => { if (active) setListingsLoading(false); });
+
+    getMyOffers().then(res => {
+      if (res?.content && res.content.length > 0) {
+        setMyOffers(res.content.map(o => ({
+          id: `OFR-${o.id}`,
+          listingId: String(o.listingId),
+          crop: o.crop || 'Produce',
+          farmerName: 'Verified Producer',
+          farmerLocation: o.deliveryLocation || 'India',
+          quantity: o.quantity,
+          offeredPrice: o.offeredPrice,
+          totalAmount: o.totalAmount,
+          sellerName: currentUserName,
+          sellerCompany: o.sellerCompany || currentUserName,
+          deliveryLocation: o.deliveryLocation || '',
+          message: o.message || '',
+          status: o.status === 'ACCEPTED' ? 'Accepted' : o.status === 'REJECTED' ? 'Rejected' : 'Pending',
+          offerDate: o.createdAt ? new Date(o.createdAt).toLocaleDateString() : 'Today',
+        })));
+      }
+    }).catch(() => {});
+
+    return () => { active = false; };
+  }, []);
+
+  const runSemanticSearch = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!semanticQuery.trim()) { setSemanticError('Describe what produce you need.'); return; }
+    setSemanticLoading(true); setSemanticError('');
+    try {
+      const queryMentionsOrganic = /\borganic\b/i.test(semanticQuery);
+      const queryMentionsDeadline = /\b(by|before|asap|immediately|today|tomorrow|this week|next week)\b|\b20\d{2}-\d{2}-\d{2}\b/i.test(semanticQuery);
+      const explicitRequirements = [
+        semanticCommodity && `Commodity: ${semanticCommodity.trim()}.`,
+        semanticQuantity && `Minimum quantity: ${semanticQuantity} ${semanticUnit}.`,
+        semanticBudget && `Maximum price: ${semanticBudget} rupees per ${semanticUnit}.`,
+        semanticLocation && `Preferred location: ${semanticLocation.trim()}.`,
+        semanticGrade && `Required quality grade: ${semanticGrade.replace('_', ' ')}.`,
+        !queryMentionsOrganic && 'Organic certification is not required.',
+        !queryMentionsDeadline && 'No required-by date was specified.',
+      ].filter(Boolean).join(' ');
+      const result = await semanticSupplierSearch({
+        // Include the form's explicit constraints for the local query interpreter.
+        // Small local models can otherwise hallucinate filters from terse queries like "Maize".
+        query: `${semanticQuery.trim()} ${explicitRequirements}`.trim(),
+        ...(semanticCommodity && { commodity: semanticCommodity.trim() }),
+        ...(semanticQuantity && { requiredQuantity: Number(semanticQuantity) }),
+        ...(semanticQuantity && { unit: semanticUnit }),
+        ...(semanticBudget && { maxBudgetPrice: Number(semanticBudget) }),
+        ...(semanticLocation && { preferredLocation: semanticLocation.trim() }),
+        ...(semanticGrade && { qualityGrade: semanticGrade }),
+      });
+      setSemanticResults(result);
+    } catch (error) {
+      setSemanticResults(null);
+      setSemanticError(error instanceof Error ? error.message : 'Semantic search failed. Please try again.');
+    } finally { setSemanticLoading(false); }
+  };
 
   // ── Filter listings ─────────────────────────────────────────────────────────
   const filtered = listings.filter((l) => {
@@ -90,13 +199,21 @@ export default function SellerMarketplace() {
       quantity: Number(offerForm.quantity),
       offeredPrice: Number(offerForm.offeredPrice),
       totalAmount: Number(offerForm.quantity) * Number(offerForm.offeredPrice),
-      sellerName: 'Anil Sharma',
-      sellerCompany: 'Sharma Grain Traders',
+      sellerName: currentUserName,
+      sellerCompany: currentUserName,
       deliveryLocation: offerForm.deliveryLocation,
       message: offerForm.message,
       status: 'Pending',
       offerDate: '06 Apr 2026',
     };
+
+    createSellerOffer({
+      listingId: Number(selectedListing.id),
+      quantity: Number(offerForm.quantity),
+      offeredPrice: Number(offerForm.offeredPrice),
+      deliveryLocation: offerForm.deliveryLocation,
+      message: offerForm.message,
+    }).catch(err => console.warn('Offer backend call fallback:', err));
 
     setMyOffers((prev) => [newOffer, ...prev]);
     setOfferSent(true);
@@ -150,11 +267,11 @@ export default function SellerMarketplace() {
                 <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center">
                   <User size={15} style={{ color: '#c9a227' }} />
                 </div>
-                <span className="hidden sm:block text-sm font-medium">Anil Sharma</span>
+                <span className="hidden sm:block text-sm font-medium">{currentUserName}</span>
               </div>
-              <a href="/" className="p-2 rounded-lg hover:bg-muted transition-colors" aria-label="Sign out">
+              <button type="button" onClick={() => { clearSession(); window.location.assign('/'); }} className="p-2 rounded-lg hover:bg-muted transition-colors" aria-label="Sign out">
                 <LogOut size={17} className="text-muted-foreground" />
-              </a>
+              </button>
             </div>
           </div>
         </header>
@@ -235,11 +352,59 @@ export default function SellerMarketplace() {
                 </div>
               </div>
 
+              <form onSubmit={runSemanticSearch} className="mb-6 rounded-2xl border border-green-200 bg-green-50/60 p-4 sm:p-5">
+                <div className="flex items-start gap-3 mb-3">
+                  <span className="mt-0.5 rounded-lg bg-green-100 p-2 text-green-800"><Sparkles size={18} /></span>
+                  <div><h2 className="font-semibold text-foreground">AI supplier discovery</h2>
+                    <p className="text-xs text-muted-foreground">Describe your procurement need in plain language. Results use configured embeddings and pgvector.</p></div>
+                </div>
+                <textarea value={semanticQuery} onChange={(e) => setSemanticQuery(e.target.value)} rows={2}
+                  placeholder="e.g. Need affordable organic rice, freshly harvested, in bulk near Delhi"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+                  <input value={semanticCommodity} onChange={(e) => setSemanticCommodity(e.target.value)} placeholder="Commodity (optional)" aria-label="Commodity filter" className="rounded-lg border border-border bg-card px-3 py-2 text-sm" />
+                  <input type="number" min="0.01" step="any" value={semanticQuantity} onChange={(e) => setSemanticQuantity(e.target.value)} placeholder="Minimum quantity" aria-label="Minimum quantity" className="rounded-lg border border-border bg-card px-3 py-2 text-sm" />
+                  <select value={semanticUnit} onChange={(e) => setSemanticUnit(e.target.value)} aria-label="Quantity unit" className="rounded-lg border border-border bg-card px-3 py-2 text-sm"><option value="quintal">Quintals</option><option value="kg">Kilograms</option><option value="tonne">Tonnes</option></select>
+                  <input type="number" min="0.01" step="any" value={semanticBudget} onChange={(e) => setSemanticBudget(e.target.value)} placeholder="Max ₹ per quintal" aria-label="Maximum price per quintal" className="rounded-lg border border-border bg-card px-3 py-2 text-sm" />
+                  <select value={semanticGrade} onChange={(e) => setSemanticGrade(e.target.value)} aria-label="Minimum quality grade" className="rounded-lg border border-border bg-card px-3 py-2 text-sm">
+                    <option value="">Any quality</option><option value="GRADE_A">Grade A</option><option value="GRADE_B">Grade B</option><option value="GRADE_C">Grade C</option>
+                  </select>
+                  <input value={semanticLocation} onChange={(e) => setSemanticLocation(e.target.value)} placeholder="Preferred location" aria-label="Preferred location" className="rounded-lg border border-border bg-card px-3 py-2 text-sm" />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button type="submit" disabled={semanticLoading} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                    {semanticLoading ? <><Loader2 size={15} className="animate-spin" /> Finding suppliers…</> : <><Sparkles size={15} /> Find matching suppliers</>}
+                  </button>
+                  {semanticError && <p role="alert" className="text-sm text-red-700">{semanticError}</p>}
+                </div>
+                {semanticResults && <section aria-live="polite" className="mt-5 border-t border-green-200 pt-4">
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <div><h3 className="font-semibold">{semanticResults.results.length ? `Recommended ${semanticResults.requirements.commodity} suppliers` : 'No eligible suppliers found'}</h3>
+                      <p className="text-xs text-muted-foreground">{semanticResults.embeddingModel} · {semanticResults.embeddingDimensions} dimensions · {semanticResults.similarityMetric}</p></div>
+                    <p className="text-xs text-muted-foreground">Scores rank fit; they are not success probabilities.</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {semanticResults.results.map((match, index) => <article key={match.listingId} className="rounded-xl border border-border bg-card p-4">
+                      <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold text-green-800">#{index + 1} recommendation</p><h4 className="font-bold">{match.crop}{match.variety ? ` · ${match.variety}` : ''}</h4><p className="text-xs text-muted-foreground">{match.farmerName} · {match.location || 'Location not listed'}</p></div>
+                        <span className="rounded-lg bg-green-100 px-2 py-1 text-sm font-bold text-green-900">{match.matchScore.toFixed(1)} fit</span></div>
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm"><span>₹{match.askingPrice}/{match.unit}</span><span>{match.quantityAvailable} {match.unit} available</span><span>{match.quality?.replace('_', ' ')}</span><span>{(match.semanticSimilarity * 100).toFixed(1)}% cosine similarity</span>{match.certifiedOrganic && <span className="font-semibold text-green-800">Certified organic</span>}</div>
+                      {match.description && <p className="mt-2 text-xs text-muted-foreground">{match.description}</p>}
+                      <ul className="mt-3 space-y-1 text-xs text-muted-foreground">{match.reasons.map((reason) => <li key={reason}>• {reason}</li>)}</ul>
+                    </article>)}
+                  </div>
+                </section>}
+              </form>
+
               {/* Listings grid */}
-              {filtered.length === 0 ? (
+              {listingsLoading ? (
+                <div className="text-center py-16 bg-card rounded-2xl border border-border"><Loader2 size={28} className="mx-auto animate-spin text-primary mb-3" /><p className="text-sm text-muted-foreground">Loading live farmer listings…</p></div>
+              ) : listingsError ? (
+                <div role="alert" className="text-center py-10 bg-card rounded-2xl border border-red-200 text-sm text-red-700">Could not load live listings: {listingsError}</div>
+              ) : filtered.length === 0 ? (
                 <div className="text-center py-16 bg-card rounded-2xl border border-dashed border-border">
                   <Package size={36} className="mx-auto text-muted-foreground opacity-30 mb-3" />
-                  <p className="text-sm font-semibold text-muted-foreground">No listings found</p>
+                  <p className="text-sm font-semibold text-muted-foreground">No live listings found</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Marketplace cards now show farmer listings saved in the database. Post an available maize listing from a Farmer account; semantic search can only match published, in-date listings with an embedding.</p>
                 </div>
               ) : (
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

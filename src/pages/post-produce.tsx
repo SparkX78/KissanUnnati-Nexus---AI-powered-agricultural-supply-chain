@@ -4,15 +4,16 @@
  * Standalone layout (no site header/footer)
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Sprout, LogOut, User, Plus, Package, CheckCircle2,
   Clock, Tag, MapPin, Calendar, ChevronRight, Eye,
   TrendingUp, Trash2, Edit3, Bell, ArrowLeft,
 } from 'lucide-react';
-import { produceListings } from '@/lib/mockData';
-import type { ProduceListing, ProduceCategory } from '@/lib/mockData';
+import type { ProduceListing, ProduceCategory, ProduceListingStatus } from '@/lib/mockData';
+import { clearSession, getCurrentUser } from '@/lib/api-client';
+import { createProduceListing, deleteProduceListing, getMyProduceListings, type ProduceListingRecord } from '@/lib/api-client';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ interface FormData {
   harvestDate: string;
   availableFrom: string;
   description: string;
+  certifiedOrganic: boolean;
   quality: 'Grade A' | 'Grade B' | 'Grade C';
   location: string;
 }
@@ -57,20 +59,41 @@ interface FormData {
 const EMPTY_FORM: FormData = {
   crop: '', variety: '', category: '', quantity: '',
   askingPrice: '', harvestDate: '', availableFrom: '',
-  description: '', quality: 'Grade A', location: 'Ludhiana, Punjab',
+  description: '', certifiedOrganic: false, quality: 'Grade A', location: 'Ludhiana, Punjab',
 };
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function PostProduce() {
-  const [listings, setListings]   = useState<ProduceListing[]>(
-    produceListings.filter((l) => l.farmerId === 'FRM-001')
-  );
+  const currentUser = getCurrentUser();
+  const currentUserName = [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') || currentUser?.email || 'Farmer';
+  const [listings, setListings]   = useState<ProduceListing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm]   = useState(false);
   const [form, setForm]           = useState<FormData>(EMPTY_FORM);
   const [errors, setErrors]       = useState<Partial<FormData>>({});
   const [submitted, setSubmitted] = useState(false);
   const [deletedId, setDeletedId] = useState<string | null>(null);
+
+  const mapListing = (item: ProduceListingRecord): ProduceListing => ({
+    id: String(item.id), farmerId: String(item.farmerId), farmerName: item.farmerName,
+    farmerLocation: item.farmerLocation || item.location || 'Location not provided', crop: item.crop,
+    variety: item.variety || 'Standard', category: (item.category[0] + item.category.slice(1).toLowerCase()) as ProduceCategory,
+    emoji: CROP_EMOJIS[item.crop] ?? '🌿', quantityAvailable: Number(item.quantityAvailable), unit: item.unit,
+    askingPrice: Number(item.askingPrice), harvestDate: item.harvestDate, availableFrom: item.availableFrom,
+    description: item.description || '', quality: item.quality.replace('GRADE_', 'Grade ') as ProduceListing['quality'],
+    status: (item.status === 'OFFER_RECEIVED' ? 'Offer Received' : item.status[0] + item.status.slice(1).toLowerCase()) as ProduceListingStatus,
+    postedDate: item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recently',
+    offersCount: item.offersCount || 0,
+  });
+
+  useEffect(() => {
+    getMyProduceListings().then((page) => setListings(page.content.map(mapListing)))
+      .catch((err: unknown) => setApiError(err instanceof Error ? err.message : 'Unable to load your listings.'))
+      .finally(() => setLoading(false));
+  }, []);
 
   // ── Validation ──────────────────────────────────────────────────────────────
   const validate = (): boolean => {
@@ -86,47 +109,35 @@ export default function PostProduce() {
     setErrors(e);
     return Object.keys(e).length === 0;
   };
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
-    const newListing: ProduceListing = {
-      id: `LST-2026-${String(Date.now()).slice(-4)}`,
-      farmerId: 'FRM-001',
-      farmerName: 'Ramesh Patel',
-      farmerLocation: form.location || 'Ludhiana, Punjab',
-      crop: form.crop,
-      variety: form.variety || 'Standard',
-      category: form.category as ProduceCategory,
-      emoji: CROP_EMOJIS[form.crop] ?? '🌿',
-      quantityAvailable: Number(form.quantity),
-      unit: 'Quintal',
-      askingPrice: Number(form.askingPrice),
-      harvestDate: form.harvestDate,
-      availableFrom: form.availableFrom,
-      description: form.description || `Fresh ${form.crop}, ${form.quality}.`,
-      quality: form.quality,
-      status: 'Available',
-      postedDate: '06 Apr 2026',
-      offersCount: 0,
-    };
-
-    setListings((prev) => [newListing, ...prev]);
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setShowForm(false);
-      setForm(EMPTY_FORM);
-      setErrors({});
-    }, 2000);
+    setApiError('');
+    setSaving(true);
+    try {
+      const created = await createProduceListing({
+        crop: form.crop.trim(), variety: form.variety.trim() || 'Standard',
+        category: (form.category as string).toUpperCase(), quantityAvailable: Number(form.quantity), unit: 'Quintal',
+        askingPrice: Number(form.askingPrice), harvestDate: form.harvestDate, availableFrom: form.availableFrom,
+        description: form.description || `Fresh ${form.crop}, ${form.quality}.`,
+        certifiedOrganic: form.certifiedOrganic,
+        quality: form.quality.toUpperCase().replace(' ', '_'), location: form.location.trim(),
+      });
+      setListings((prev) => [mapListing(created), ...prev]);
+      setSubmitted(true);
+      setTimeout(() => { setSubmitted(false); setShowForm(false); setForm(EMPTY_FORM); setErrors({}); }, 1600);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Listing could not be saved.');
+    } finally { setSaving(false); }
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     setDeletedId(id);
-    setTimeout(() => {
-      setListings((prev) => prev.filter((l) => l.id !== id));
-      setDeletedId(null);
-    }, 400);
+    setApiError('');
+    try { await deleteProduceListing(id); setListings((prev) => prev.filter((l) => l.id !== id)); }
+    catch (err) { setApiError(err instanceof Error ? err.message : 'Listing could not be deleted.'); }
+    finally { setDeletedId(null); }
   };
 
   const field = (key: keyof FormData, value: string) =>
@@ -138,6 +149,7 @@ export default function PostProduce() {
       <meta name="description" content="List your crops and vegetables for sale on KisanUnnati Nexus." />
 
       <div className="min-h-screen bg-background">
+        {apiError && <div role="alert" className="mx-auto mt-4 max-w-5xl px-4 text-sm text-red-700"><div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3">{apiError}</div></div>}
         {/* ── Top Bar ── */}
         <header className="bg-card border-b border-border sticky top-0 z-40 shadow-sm">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -160,11 +172,11 @@ export default function PostProduce() {
                 <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center">
                   <User size={15} className="text-primary" />
                 </div>
-                <span className="hidden sm:block text-sm font-medium">Ramesh Patel</span>
+                <span className="hidden sm:block text-sm font-medium">{currentUserName}</span>
               </div>
-              <a href="/" className="p-2 rounded-lg hover:bg-muted transition-colors" aria-label="Sign out">
+              <button type="button" onClick={() => { clearSession(); window.location.assign('/'); }} className="p-2 rounded-lg hover:bg-muted transition-colors" aria-label="Sign out">
                 <LogOut size={17} className="text-muted-foreground" />
-              </a>
+              </button>
             </div>
           </div>
         </header>
@@ -207,7 +219,9 @@ export default function PostProduce() {
           </div>
 
           {/* ── Listings grid ── */}
-          {listings.length === 0 ? (
+                  {loading ? (
+                    <div className="py-12 text-center text-sm text-muted-foreground">Loading your saved listings…</div>
+                  ) : listings.length === 0 ? (
             <div className="text-center py-16 bg-card rounded-2xl border border-border border-dashed">
               <Package size={40} className="mx-auto text-muted-foreground mb-3 opacity-40" />
               <p className="text-base font-semibold text-muted-foreground">No listings yet</p>
@@ -510,6 +524,10 @@ export default function PostProduce() {
                         </div>
 
                         {/* Description */}
+                        <label className="flex items-center gap-2 text-sm text-foreground">
+                          <input type="checkbox" checked={form.certifiedOrganic} onChange={(e) => setForm((p) => ({ ...p, certifiedOrganic: e.target.checked }))} className="h-4 w-4 accent-green-700" />
+                          This produce is certified organic
+                        </label>
                         <div>
                           <label className="block text-xs font-semibold text-foreground mb-1">Description (optional)</label>
                           <textarea
@@ -548,7 +566,7 @@ export default function PostProduce() {
                             style={{ background: 'linear-gradient(135deg,#1a5c2a,#2d7a3e)' }}
                           >
                             <Clock size={14} />
-                            Post Listing
+                            {saving ? 'Saving listing…' : 'Post Listing'}
                           </motion.button>
                         </div>
                       </form>

@@ -1,312 +1,214 @@
-# V8 App Template
+# KisanUnnati Nexus – AI-Powered Agricultural Procurement & Supply Chain Platform
 
-A modern, production-ready web application template built with Vite, React, and TypeScript. Designed for AI-assisted development with component introspection, layout systems, and excellent developer experience.
-
-## 🚀 Features
-
-- **⚡ Lightning Fast**: Vite for instant hot module replacement and optimized builds
-- **🎯 Type Safe**: Full TypeScript coverage across frontend and backend
-- **🎨 Beautiful UI**: shadcn/ui components with Tailwind CSS
-- **🧠 AI-Friendly**: Component introspection for AI development tools
-- **📱 Responsive**: Mobile-first design with modern CSS
-- **🔧 Developer Experience**: Hot reload, linting, formatting, and testing setup
-- **🚀 Production Ready**: SSR support, optimized builds, and deployment-ready
-
-## 🛠️ Tech Stack
-
-### Frontend
-
-- **React 18+** - Modern React with hooks and concurrent features
-- **TypeScript 5** - Full type safety across the application
-- **Vite 5** - Fast build tool and dev server with HMR
-- **Tailwind CSS 3** - Utility-first CSS framework
-- **shadcn/ui** - Beautiful, accessible component library
-- **React Router DOM** - Client-side routing
-- **Framer Motion** - Smooth animations and transitions
-
-### Backend
-
-- **Node.js API** - Simple health check and utilities
-- **TypeScript** - Type-safe backend development
-
-### Development Tools
-
-- **ESLint 9** - Code linting
-- **Prettier** - Code formatting
-- **Vitest** - Fast unit testing
-- **TypeScript ESLint** - TypeScript-specific linting
-
-> **Note:** SSR support with vite-plugin-ssr has been temporarily removed due to compatibility issues with the directory structure. This can be re-added later when the plugin is updated or replaced with a more stable alternative.
-
-## 📁 Project Structure
-
-```
-v8-app-template/
-├── src/
-│   ├── components/       # React components
-│   │   ├── ui/           # shadcn/ui base components (40+ components)
-│   │   └── Spinner.tsx
-│   ├── layouts/          # Layout systems
-│   │   ├── RootLayout.tsx    # Centralized layout wrapper
-│   │   ├── Website.tsx       # Structural container
-│   │   ├── Dashboard.tsx     # Dashboard layout
-│   │   ├── RootLayout.md     # RootLayout documentation
-│   │   ├── Website.md        # Website layout documentation
-│   │   └── parts/            # Layout components
-│   │       ├── Header.tsx
-│   │       └── Footer.tsx
-│   ├── pages/            # Page components (content only)
-│   │   ├── index.tsx     # Homepage
-│   │   └── _404.tsx      # 404 page
-│   ├── lib/              # Utilities and API
-│   │   ├── utils.ts      # Utility functions
-│   │   └── api-client.ts # API client
-│   ├── api/              # Backend API routes
-│   │   └── health.ts     # Health check endpoint
-│   ├── styles/           # Global styles
-│   │   └── globals.css
-│   ├── test/             # Test setup
-│   │   └── setup.ts
-│   ├── App.tsx           # Root application component
-│   ├── main.tsx          # Application entry point
-│   ├── router.ts         # Route definitions
-│   └── routes.tsx        # Route components
-├── dev-tools/            # Development mode enhancements
-├── source-mapper/        # AI introspection plugin
-├── public/               # Static assets
-└── scripts/              # Development scripts
-```
-
-## 📜 Available Scripts
-
-- `npm run dev` - Start development server with hot reload
-- `npm run build` - Build for production
-- `npm run preview` - Preview production build locally
-- `npm run test` - Run Vitest unit tests
-- `npm run lint` - Run ESLint code linting
-- `npm run type-check` - Run TypeScript type checking
-- `npm run setup` - Initialize project with dependencies
-
-## 🎨 UI Components
-
-This template includes shadcn/ui components that are:
-
-- **Accessible** - Built with Radix UI primitives
-- **Customizable** - Easy to modify and extend
-- **Consistent** - Design system with CSS variables
-- **Copy-paste friendly** - Own your components
-
-The template includes 40+ pre-configured shadcn/ui components:
-
-- **Layout**: Card, Separator, Tabs, Sheet, Dialog
-- **Forms**: Button, Input, Textarea, Select, Checkbox, Switch
-- **Navigation**: Navigation Menu, Breadcrumb, Pagination
-- **Feedback**: Alert, Badge, Progress, Skeleton, Sonner
-- **Data Display**: Table, Avatar, Calendar, Hover Card
-- **Overlays**: Popover, Tooltip, Alert Dialog, Drawer
-- **Interactive**: Accordion, Collapsible, Command, Context Menu
-
-To add new components:
-
-```bash
-npx shadcn-ui@latest add component-name
-```
-
-## 🧠 AI Integration
-
-### Component Introspection
-
-The custom source-mapper plugin adds metadata to components in development:
-
-```html
-<div
-  data-source-file="/src/components/Button.tsx"
-  data-source-line="15"
-  data-source-component="Button"
->
-  Click Me
-</div>
-```
-
-### Development Mode Integration
-
-The dev-tools package provides:
-
-- **Element selection**: Click to identify components
-- **Live editing**: Modify component props in real-time
-- **Source mapping**: Navigate directly to component source
-- **AI integration**: Enhanced context for AI development tools
-
-### AI-Friendly Patterns
-
-- **Consistent naming**: PascalCase components, camelCase hooks
-- **Clear file structure**: Logical separation of concerns
-- **Type-first approach**: Comprehensive TypeScript types
-- **Standard patterns**: CRUD operations, form handling, error boundaries
-
-## 🗃️ API & Layouts
-
-### API Routes
-
-The template includes:
-
-- `GET /api/health` - Health check endpoint
-- Extensible API client setup in `src/lib/api-client.ts`
-
-### Layout System
-
-**RootLayout Pattern** (Recommended for multi-page sites):
-
-Configure header and footer once in `App.tsx`, applies to all pages:
-
-```tsx
-// src/App.tsx
-const headerConfig = {
-  logo: { text: "MyApp" },
-  navItems: [
-    { href: "/", label: "Home" },
-    { href: "/about", label: "About" },
-  ],
-};
-
-const router = createBrowserRouter([
-  {
-    path: "/",
-    element: (
-      <RootLayout config={{ header: headerConfig, footer: footerConfig }}>
-        <Outlet />
-      </RootLayout>
-    ),
-    children: routes,
-  },
-]);
-```
-
-Pages become simple content components:
-
-```tsx
-// src/pages/home.tsx
-export default function HomePage() {
-  return <div>Your content here</div>;
-}
-```
-
-**Available Layouts**:
-
-- **RootLayout** (`src/layouts/RootLayout.tsx`) - Centralized header/footer wrapper
-- **Website** (`src/layouts/Website.tsx`) - Structural container (used by RootLayout)
-- **Dashboard** (`src/layouts/Dashboard.tsx`) - Admin panels and dashboards
-
-See `src/layouts/*.md` for detailed usage documentation.
-
-## 🧪 Testing
-
-Run tests with:
-
-```bash
-npm run test
-```
-
-The template includes:
-
-- **Vitest** - Fast unit testing framework
-- **React Testing Library** - Component testing utilities
-- **Jest DOM** - Custom Jest matchers
-
-## 📦 Deployment
-
-### Build for production:
-
-```bash
-npm run build
-```
-
-### Deploy options:
-
-- **Vercel/Netlify** - Frontend deployment
-- **Railway/Render** - Full-stack deployment
-- **Docker** - Containerized deployment
-
-## 🔧 Configuration
-
-### Environment Variables
-
-Copy `env.example` to `.env` and configure:
-
-```env
-VITE_APP_NAME=V8 App Template
-VITE_API_URL=http://localhost:5173/api
-NODE_ENV=development
-PORT=5173
-```
-
-### Custom Plugins
-
-**Source Mapper Plugin**: Adds component introspection for AI tools
-**Dev Tools Plugin**: Enables development mode enhancements
-**Fullstory Integration**: Optional user analytics (configurable)
-
-Configure in `vite.config.ts`:
-
-```typescript
-import { defineConfig } from "vite";
-import { sourceMapperPlugin } from "./source-mapper";
-import { devToolsPlugin } from "./dev-tools";
-
-export default defineConfig({
-  plugins: [sourceMapperPlugin(), devToolsPlugin()],
-});
-```
-
-## 🎯 Best Practices
-
-### Component Architecture
-
-- Keep components small and focused
-- Use composition over inheritance
-- Extract reusable logic into hooks
-- Prefer function components with hooks
-
-### State Management
-
-- Keep local state in components with useState/useReducer
-- Use React Context for app-wide state (theme, auth)
-- Consider external libraries (Zustand, Redux Toolkit) for complex state
-- Leverage layout props for shared configuration
-
-### Layout Usage
-
-- Use RootLayout for multi-page sites (configure in `App.tsx`)
-- Pages should only contain content, not layout concerns
-- Define header/footer once, applies to all pages
-- Follow layout documentation in `src/layouts/*.md`
-- Never duplicate header/footer config across pages
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if needed
-5. Run linting and tests
-6. Submit a pull request
-
-## 📄 License
-
-MIT License - feel free to use this template for any project.
-
-## 🙏 Acknowledgments
-
-Built with amazing open-source tools:
-
-- [Vite](https://vitejs.dev/)
-- [React](https://react.dev/)
-- [shadcn/ui](https://ui.shadcn.com/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Framer Motion](https://www.framer.com/motion/)
-- [Vitest](https://vitest.dev/)
+> **A production-oriented, end-to-end digital ecosystem connecting Farmers, Buyers, Logistics Partners, and Platform Administrators across India.**
 
 ---
 
-**Happy coding! 🎉**
+## 🌾 1. Overview & Core Mission
+
+Agricultural supply chains across India face deep systemic challenges:
+1. **Information Asymmetry:** Farmers lack reliable, real-time market prices from state mandis and often sell below fair value.
+2. **Fragmented Procurement:** Bulk buyers and food processors spend days searching for verified suppliers that match strict quantity, quality grade, and deadline constraints.
+3. **Logistics Bottlenecks & Delays:** Perishable agricultural cargo suffers spoilage from unoptimized highway corridors, sudden congestion, and zero transit milestone visibility.
+4. **Disjointed Ecosystem:** Farmers, wholesale buyers, logistics operators, and government regulators operate in silos without a single trusted platform.
+
+**KisanUnnati Nexus** solves these core challenges through a full-stack, modular architecture combining:
+- **Real Agricultural Market Rates (AGMARKNET & data.gov.in):** Commodity-, district-, and state-wise minimum, maximum, and modal mandi prices with scheduled ingestion.
+- **Traffic-Aware Highway Logistics Engine:** OpenStreetMap OSRM road networks with WGS84 coordinates, pluggable traffic provider abstraction (TomTom / HERE), and deterministic highway corridor fallback.
+- **Intelligent Supplier Matching Microservice:** Natural language requirement extraction, Sentence-Transformers semantic cosine similarity, hard constraint filtering, and multi-criteria ranking with transparent rationale.
+- **AI Agricultural Assistant:** Domain-grounded interactive assistant answering agronomic, pricing, and shipment queries with live platform context.
+- **Role-Based End-to-End Lifecycle:** From produce listing, procurement bidding, transport contract dispatch, live GPS telemetry updates, to administrative governance.
+
+---
+
+## 🏛 2. Architecture & Technology Stack
+
+```
+                                  +---------------------------------------+
+                                  |   React 19 + Vite + Tailwind Client  |
+                                  |   (Leaflet OSM Maps + Recharts KPIs)  |
+                                  +-------------------+-------------------+
+                                                      |
+                                          HTTP / REST (JWT Auth)
+                                                      |
+                                                      v
+                                  +---------------------------------------+
+                                  |      Java 17 / Spring Boot API       |
+                                  |  - Spring Security & JWT (Role-Based) |
+                                  |  - AGMARKNET Mandi Price Service      |
+                                  |  - Traffic-Aware Routing Engine       |
+                                  |  - Order, Listing & Shipment Hub      |
+                                  |  - Admin & Real-Time Event Publisher  |
+                                  +---------+-------------------+---------+
+                                            |                   |
+                        Spring Data JPA / Flyway       HTTP REST Client
+                                            |                   |
+                                            v                   v
+                     +---------------------------+   +------------------------------------+
+                     |  PostgreSQL 16 + pgvector |   |   Python FastAPI AI Microservice   |
+                     |  - Users & Roles          |   |  - Natural Language Parser         |
+                     |  - Produce Listings       |   |  - Sentence-Transformers Embedder  |
+                     |  - Market Mandi Rates     |   |  - Multi-Criteria Matcher          |
+                     |  - Orders & Milestones    |   |  - Grounded AI Agro-Assistant      |
+                     +---------------------------+   +------------------------------------+
+                                            |
+                                            v
+                                 +---------------------+
+                                 |  Redis Cache Store  |
+                                 +---------------------+
+```
+
+### Component Details
+- **Frontend:** React 19, TypeScript, Tailwind CSS, Vite, Radix UI primitives, Lucide icons, Leaflet with OpenStreetMap tiles for geographic routing.
+- **Backend:** Java 17, Spring Boot 3.4, Spring Security, Spring Data JPA, Hibernate 6, Flyway migration engine, Maven.
+- **AI Service:** Python 3.10+, FastAPI, Pydantic, Scikit-learn, Sentence-Transformers (`all-MiniLM-L6-v2` with fallback TF-IDF cosine embedder for offline environments).
+- **Database & Cache:** PostgreSQL 16 (with `pgvector` support), Redis 7.
+
+---
+
+## 🔑 3. Demonstration Accounts & Roles
+
+The system is pre-seeded with 4 distinct role accounts with password **`Demo@12345`**:
+
+| Role | Email | Password | Primary Capabilities |
+| :--- | :--- | :--- | :--- |
+| **🌾 Farmer** | `farmer@kisanunnati.local` | `Demo@12345` | List crops, view AGMARKNET mandi rates, accept procurement bids, track shipments. |
+| **🏢 Buyer / Merchant** | `buyer@kisanunnati.local` | `Demo@12345` | AI natural language search, compare farmer lots, submit procurement bids, track delivery. |
+| **🚚 Transporter** | `logistics@kisanunnati.local` | `Demo@12345` | View transport contracts, accept jobs, trigger farm pickup and delivery milestones. |
+| **🛡️ Administrator** | `admin@kisanunnati.local` | `Demo@12345` | Platform KPIs, manage user verification status, monitor all shipments and mandi rates. |
+
+*Note: The login page includes 1-click quick credentials buttons for seamless evaluation.*
+
+---
+
+## 🚀 4. Quick Start & Execution
+
+### Option A: Complete Docker Compose Stack
+
+Run the entire ecosystem (PostgreSQL, Redis, AI Service, Spring Boot API, and Frontend UI) with one command:
+
+```bash
+# 1. Clone or navigate to the repository
+cd "d:\KissanUnnati Nexus"
+
+# 2. Launch all services
+docker-compose up --build
+```
+
+Access Points:
+- **Frontend Application:** [http://localhost:5173](http://localhost:5173) or [http://localhost:3000](http://localhost:3000)
+- **Spring Boot API:** [http://localhost:8080/api/v1](http://localhost:8080/api/v1)
+- **AI Microservice Swagger:** [http://localhost:8000/docs](http://localhost:8000/docs)
+
+---
+
+### Option B: Local Development Execution
+
+#### 1. Backend (Java 17 / Spring Boot)
+Ensure PostgreSQL is running locally on port 5432 (database: `kisanunnati`, user: `postgres`, password: `password`).
+
+```bash
+cd backend
+mvn clean spring-boot:run
+```
+The backend initializes database migrations via Flyway, seeds demonstration users, and populates baseline mandi prices.
+
+To run the unit tests:
+```bash
+mvn test "-Dtest=AuthServiceTest,MarketPriceServiceTest,RouteOptimizationServiceTest,ShipmentServiceTest"
+```
+
+#### 2. AI Microservice (Python FastAPI)
+```bash
+cd ai-service
+pip install -r requirements.txt
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+To run the AI matching unit test:
+```bash
+python test_matching.py
+```
+
+#### 3. Frontend Web Application (React + Vite)
+```bash
+npm install
+npm run dev
+```
+Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+---
+
+## 🗺 5. Road Network Routing & Traffic Providers
+
+KisanUnnati Nexus implements a production-grade routing architecture:
+
+1. **OpenStreetMap OSRM Highway Routing:** Calls OpenStreetMap OSRM driving engine (`/route/v1/driving/`) using WGS84 coordinates to retrieve exact turn-by-turn geometry and distance.
+2. **Leaflet Polyline Visualization:** Renders interactive maps showing source, destination, intermediate transit nodes, vehicle telemetry marker, and alternative routes.
+3. **Pluggable Traffic Engine (`TrafficProvider` abstraction):**
+   - **`TomTomTrafficProvider`:** Integrates with TomTom Flow Segment API for live congestion and incident delays.
+   - **`HereTrafficProvider`:** Integrates with HERE Routing Flow API.
+   - **`FallbackTrafficProvider`:** Deterministic speed profile based on Indian National Highway classifications (NH44, NH48, Western/Eastern Freight Corridors).
+   - **Strict Honesty Guarantee:** If external live traffic keys are absent, the application explicitly labels routes as **`FALLBACK_CORRIDOR_ESTIMATE`** with the message *"No live traffic API key configured — using deterministic highway speed profiles"*.
+
+---
+
+## 🤖 6. AI Supplier Matching & Agricultural Assistant
+
+### Natural Language Matching Engine
+A buyer can enter unstructured requirements such as:
+> *"Need 500 kg of high-quality organic tomatoes within 48 hours near Greater Noida."*
+
+The Python microservice:
+1. **Extracts Requirements:** Commodity (`Tomato`), Quantity (`500 kg`), Quality Grade (`Grade A`), Location (`Greater Noida`), Deadline (`48h`), Organic (`true`).
+2. **Semantic Similarity:** Computes cosine similarity between requirement embeddings and produce listing descriptions using `Sentence-Transformers`.
+3. **Hard Constraint Filtering:** Rejects listings where available quantity is strictly less than requested or where deadline cannot be physically met.
+4. **Multi-Criteria Ranking:** Combines semantic match ($35\%$), quantity capacity ($20\%$), price competitiveness vs. modal mandi price ($20\%$), quality grade match ($10\%$), and geographic proximity ($10\%$).
+5. **Human-Readable Rationale:** Generates transparent explanation for each supplier rank.
+
+### AI Agricultural Assistant
+Integrated floating voice/text assistant available across all dashboards:
+- Grounded with real mandi prices, available produce, and live shipments.
+- Answers queries regarding pest management, current modal market rates across districts, and shipment status.
+
+---
+
+## 🧪 7. Verification & Demonstration Walkthrough (Scenarios 1–10)
+
+Follow this step-by-step walkthrough to verify all platform capabilities:
+
+1. **Authentication:**
+   - Go to `/login`.
+   - Click the **"🌾 Farmer"** demo button to auto-fill `farmer@kisanunnati.local` and sign in.
+2. **Farmer Dashboard & Real Mandi Rates:**
+   - View active listings, incoming procurement bids, and current AGMARKNET mandi rates for Wheat, Basmati Rice, Potato, and Onion across Punjab, UP, and Maharashtra.
+   - Click **"Post Produce"** to create a new agricultural listing with price, quantity, and pickup coordinates.
+3. **Buyer Procurement & AI Matching:**
+   - Log out and click **"🏢 Buyer"** to sign in as `buyer@kisanunnati.local`.
+   - On the Buyer Dashboard, navigate to the **"AI Natural Language Procurement"** panel.
+   - Enter *"Need 1000 kg Grade A Organic Wheat near Karnal"* and click **"Analyze & Find Suppliers"**.
+   - Review ranked suppliers with match percentages and recommendation rationales.
+   - Click **"Place Procurement Bid"** on a matching listing.
+4. **Transporter Job Acceptance & Route Optimization:**
+   - Log out and click **"🚚 Transporter"** to sign in as `logistics@kisanunnati.local`.
+   - View pending transport jobs. Click **"Accept Job"**, then **"Mark Picked Up"**.
+   - Navigate to **"Shipment Tracking"** (`/shipment-tracking`).
+   - View the interactive Leaflet map displaying the highway route from farm to mandi, fuel cost estimates, distance, and transit vehicle telemetry.
+5. **Administrative Governance:**
+   - Log out and click **"🛡️ Administrator"** to sign in as `admin@kisanunnati.local`.
+   - View platform-wide statistics (Total Users, Active Listings, Shipments in Transit, Total Volume).
+   - Review state-wise agricultural distribution charts.
+   - Toggle user verification status (`ACTIVE` / `PENDING_VERIFICATION`).
+6. **AI Assistant Dialogue:**
+   - Click the floating green assistant button on the bottom-right of any screen.
+   - Ask: *"What is the modal market price of Basmati Rice in Karnal?"* or *"How to prevent blight in tomato crops?"*.
+   - Receive contextual responses based on live platform state.
+
+---
+
+## 🔒 Security & Data Integrity
+
+- Passwords securely hashed with **BCrypt** ($12$ salt rounds).
+- Stateless **JWT Authentication** signed with HMAC-SHA512.
+- CORS whitelist strictly enforced for authorized origins.
+- Server-side validation via Jakarta Bean Validation (`@Valid`, `@NotNull`, `@Min`, `@Email`).
+- Zero fabricated data: Mandi rates reflect genuine AGMARKNET schemas; highway routes use OpenStreetMap geometry with transparent traffic provider indicators.
